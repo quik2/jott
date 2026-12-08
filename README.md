@@ -144,8 +144,7 @@ Start with [`docs/DESIGN.md`](docs/DESIGN.md) for how the pieces fit, and
 
 ## Credits
 
-Jot began as a fork of [FreeFlow](https://github.com/zachlatta/freeflow) by
-Zach Latta (MIT), and stands on:
+Jot is built on:
 
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) by Georgi Gerganov and
   contributors
