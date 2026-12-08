@@ -1,0 +1,52 @@
+import Foundation
+
+/// The last steps of a dictation, after the Replacements and Polish: the
+/// Style for the kind of app, then, for a messaging app with a learned
+/// texting style, that style's word-level switches (`PersonalStyleSwitches`).
+/// Both are fixed code; neither touches a replacement's text, and the
+/// switches leave the Dictionary's words alone too. A dictation and Retry
+/// both finish here. Pure; the test runner compiles this file.
+enum StyleStep {
+    struct Output: Equatable {
+        let text: String
+        /// The Style applied: the user's, made more casual by Polish's profile
+        /// or the texting style, never less.
+        let style: DictationStyle
+        /// For the timings line: "personal casual", or "personal very casual
+        /// + texting style" when the texting style was applied.
+        let note: String
+    }
+
+    /// `replaced`: the text after the Replacements (or Polish's result) and
+    /// where the replacements' texts are in it. `profile`: Polish's, when
+    /// Polish is on. `hint`: the texting style, when one is learned; it is
+    /// used for messaging apps only, whatever the caller passes.
+    static func apply(
+        _ replaced: ReplacementRules.Output,
+        kind: AppKind,
+        chosen: DictationStyle,
+        profile: PolishProfile?,
+        hint: PersonalStyleHint?,
+        dictionary: [String],
+        names: NameRecognizing = SystemNameRecognizer()
+    ) -> Output {
+        let hint = PersonalStyleHints.messagingKinds.contains(kind) ? hint : nil
+        var style = profile.map { PolishProfiles.combined(chosen, $0) } ?? chosen
+        if let hint {
+            style = PolishProfiles.combined(style, PolishProfiles.style(lowercaseStart: hint.lowercaseStart,
+                                                                        dropFinalPeriod: hint.dropFinalPeriod))
+        }
+        // Style first: it must see the final punctuation, and its exceptions
+        // (a capital "I'm") are judged on the words as said. The switches
+        // come last, so nothing after them can undo the user's own spelling.
+        let styled = StyleRules.styled(style, to: replaced.text, dictionary: dictionary,
+                                       protected: replaced.protected, names: names)
+        guard let hint else {
+            return Output(text: SpokenEmoji.noFullStopAfterEmoji(styled.text), style: style,
+                          note: "\(kind.rawValue) \(style.rawValue)")
+        }
+        let text = PersonalStyleSwitches.apply(styled.text, hint: hint, protected: styled.protected, dictionary: dictionary)
+        return Output(text: SpokenEmoji.noFullStopAfterEmoji(text), style: style,
+                      note: "\(kind.rawValue) \(style.rawValue) + texting style")
+    }
+}

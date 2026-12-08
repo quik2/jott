@@ -1,0 +1,228 @@
+import Foundation
+
+// "Your texting style" (docs/DESIGN.md): what Jot learns, once and on this
+// Mac, from the messages the user sent in Messages, and the hint it gives
+// Polish when a dictation goes into a messaging app.
+//
+// Pure: the test runner compiles this file. Nothing here reads a database,
+// logs or keeps a message's text beyond the few examples in the profile.
+
+/// One message the user sent, as read from Messages: its text, when, and
+/// which conversation it was in (an opaque number from Messages' own
+/// database, never a name, number or address). Exists only while learning.
+struct SentMessage: Equatable, Sendable {
+    let text: String
+    let date: Date
+    let conversation: Int64?
+}
+
+/// A word or emoji and how often it was used.
+struct PersonalStyleCount: Codable, Equatable, Sendable {
+    var value: String
+    /// Occurrences.
+    var count: Int
+    /// Share of the messages analysed that contain it, 0...1.
+    var share: Double
+}
+
+/// A texting abbreviation from the curated list and how the user uses it.
+struct PersonalStyleAbbreviation: Codable, Equatable, Sendable {
+    var abbreviation: String
+    var count: Int
+    /// The words it stands for, when it stands for exactly one phrase
+    /// ("rn" for "right now"); nil for "lol" and the like.
+    var expansion: String?
+    /// How often the user writes the abbreviation where they could have
+    /// written the expansion: count / (count + times the expansion was
+    /// written). nil without an expansion.
+    var rate: Double?
+}
+
+/// The numbers Jot learns from the sent messages. Every share is 0...1.
+struct PersonalStyleFingerprint: Codable, Equatable, Sendable {
+    /// How many messages were analysed (after filtering).
+    var messageCount: Int
+    /// Of the messages that start with a letter (not "I"), how many start lower case.
+    var lowercaseStart: Double
+    /// How messages end: a full stop, "?", "!", an emoji, a letter or digit
+    /// (nothing), or anything else (an ellipsis, a bracket).
+    var endsWithFullStop: Double
+    var endsWithQuestion: Double
+    var endsWithExclamation: Double
+    var endsWithEmoji: Double
+    var endsBare: Double
+    /// Of the messages that end with a full stop or with nothing, how many
+    /// end with a full stop: whether statements get one.
+    var fullStopOnStatements: Double
+    /// Of the pronoun "I" ("I", "I'm", "I'll", ...), how many are written lower case.
+    var lowercaseI: Double
+    var pronounCount: Int
+    /// Of contractions ("don't" or "dont"), how many are written without the apostrophe.
+    var apostropheFree: Double
+    var contractionCount: Int
+    /// Messages with at least one emoji, and emoji per message.
+    var emojiMessages: Double
+    var emojiPerMessage: Double
+    /// The most used emoji, most first (at most `PersonalStyleFingerprinting.topEmojiCount`).
+    var topEmojis: [PersonalStyleCount]
+    /// Abbreviations from the curated list the user writes, most first.
+    var abbreviations: [PersonalStyleAbbreviation]
+    /// Other words the user writes often that are in no dictionary ("haha",
+    /// "yesss"). Names are excluded as far as Jot can tell.
+    var frequentWords: [PersonalStyleCount]
+    /// Words per message.
+    var medianWords: Double
+    var p25Words: Double
+    var p75Words: Double
+    var p90Words: Double
+    /// Of the messages, how many followed the user's previous message in the
+    /// same conversation within 60 seconds: one thought sent in pieces.
+    var splitShare: Double
+    /// Commas per message, and messages with at least one comma.
+    var commasPerMessage: Double
+    var commaMessages: Double
+}
+
+/// One kept message, for Polish to see how the user writes. `vector` is its
+/// sentence embedding when one was available at learn time.
+struct PersonalStyleExample: Codable, Equatable, Sendable, Identifiable {
+    var id: String
+    var text: String
+    var vector: [Float]?
+
+    enum CodingKeys: String, CodingKey { case id, text, vector }
+
+    init(id: String, text: String, vector: [Float]? = nil) {
+        self.id = id
+        self.text = text
+        self.vector = vector
+    }
+
+    // The vector is stored as base64 of little-endian Float32s: a tenth of
+    // the size of a JSON number list, and exact.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        if let encoded = try c.decodeIfPresent(String.self, forKey: .vector), let data = Data(base64Encoded: encoded),
+           data.count % 4 == 0 {
+            vector = stride(from: 0, to: data.count, by: 4).map { offset in
+                let bits = UInt32(data[offset]) | UInt32(data[offset + 1]) << 8
+                    | UInt32(data[offset + 2]) << 16 | UInt32(data[offset + 3]) << 24
+                return Float(bitPattern: bits)
+            }
+        } else {
+            vector = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(text, forKey: .text)
+        if let vector {
+            var data = Data(capacity: vector.count * 4)
+            for value in vector {
+                let bits = value.bitPattern
+                data.append(contentsOf: [UInt8(bits & 0xFF), UInt8(bits >> 8 & 0xFF),
+                                         UInt8(bits >> 16 & 0xFF), UInt8(bits >> 24 & 0xFF)])
+            }
+            try c.encode(data.base64EncodedString(), forKey: .vector)
+        }
+    }
+}
+
+/// Everything Jot keeps: the numbers, the sentence for Polish, the examples
+/// and when they were learned. Never the database or the other messages.
+struct PersonalStyleProfile: Codable, Equatable, Sendable {
+    var learnedAt: Date
+    /// Messages analysed (after filtering).
+    var analysedCount: Int
+    var fingerprint: PersonalStyleFingerprint
+    /// The plain-English summary given to Polish and shown on the Style page.
+    var description: String
+    /// Which embedding made the examples' vectors (`SentenceEmbedder.identifier`); nil when none did.
+    var embedding: String?
+    var examples: [PersonalStyleExample]
+}
+
+/// What Polish gets for one dictation into a messaging app.
+struct PersonalStyleHint: Equatable, Sendable {
+    /// Plain English, for the prompt ("Writes in lowercase, ...").
+    var description: String
+    /// Three to five of the user's own messages, most like this dictation first.
+    var examples: [String]
+
+    // Deterministic switches: each is carried out by fixed code, not asked of the model.
+
+    /// Lower-case sentence starts (Polish's `lowercaseStart`).
+    var lowercaseStart: Bool
+    /// No full stop at the very end (Polish's `dropFinalPeriod`).
+    var dropFinalPeriod: Bool
+    /// The emoji the model may add: the user's own most used ones. Empty
+    /// when the user hardly uses any.
+    var allowedEmojis: [String]
+    /// Write the pronoun "I" lower case ("i'm").
+    var lowercaseI: Bool
+    /// Write contractions without the apostrophe ("dont").
+    var dropApostrophes: Bool
+    /// Phrases the user nearly always abbreviates ("right now" → "rn").
+    var abbreviations: [PersonalStyleAbbreviation]
+}
+
+/// The hook for the pipeline: a hint for a dictation, or nil (not a
+/// messaging app, or no style learned). An empty `dictation` asks for the
+/// switches only (Polish is off, so no examples are needed). Implementations
+/// must be safe to call from any thread.
+protocol PersonalStyleProviding: AnyObject, Sendable {
+    func styleHint(for kind: AppKind, dictation: String) -> PersonalStyleHint?
+}
+
+/// From a stored profile to a hint. Pure: the embedder is passed in.
+enum PersonalStyleHints {
+    /// The kinds of app the texting style applies to: personal messages
+    /// (Messages, WhatsApp, Telegram, Signal and the rest of that list in
+    /// `AppKindTable`). Work chat and email keep their own profiles.
+    static let messagingKinds: Set<AppKind> = [.personal]
+
+    /// How many examples go with a hint (Polish shows at most five).
+    static let exampleCount = 4
+
+    // Thresholds for the switches. A switch turns on only when the user
+    // does the thing nearly always, so Jot never imposes a habit they only
+    // sometimes have.
+    static let lowercaseStartAt = 0.8
+    static let dropFinalPeriodAt = 0.1      // full stops on statements at most this often
+    static let lowercaseIAt = 0.8
+    static let dropApostrophesAt = 0.8
+    static let minimumUses = 20             // pronouns or contractions seen, for those two
+    static let emojiMessagesAtLeast = 0.02  // fewer emoji than this: allow none
+    static let emojiMinimumCount = 3
+    static let abbreviationRateAt = 0.6
+    static let abbreviationMinimumCount = 5
+
+    static func hint(for kind: AppKind, dictation: String, profile: PersonalStyleProfile?,
+                     embedder: (any SentenceEmbedder)? = nil) -> PersonalStyleHint? {
+        guard messagingKinds.contains(kind), let profile else { return nil }
+        let f = profile.fingerprint
+        // No dictation, no examples: only the switches were asked for.
+        let examples = dictation.isEmpty ? [] : PersonalStyleRetrieval.mostSimilar(
+            to: dictation, in: profile.examples, count: exampleCount, embedder: embedder, embedding: profile.embedding)
+        return PersonalStyleHint(
+            description: profile.description,
+            examples: examples.map(\.text),
+            lowercaseStart: f.lowercaseStart >= lowercaseStartAt,
+            dropFinalPeriod: f.fullStopOnStatements <= dropFinalPeriodAt,
+            allowedEmojis: allowedEmojis(f),
+            lowercaseI: f.pronounCount >= minimumUses && f.lowercaseI >= lowercaseIAt,
+            dropApostrophes: f.contractionCount >= minimumUses && f.apostropheFree >= dropApostrophesAt,
+            abbreviations: f.abbreviations.filter {
+                $0.expansion != nil && $0.count >= abbreviationMinimumCount && ($0.rate ?? 0) >= abbreviationRateAt
+            })
+    }
+
+    static func allowedEmojis(_ f: PersonalStyleFingerprint) -> [String] {
+        guard f.emojiMessages >= emojiMessagesAtLeast else { return [] }
+        return f.topEmojis.filter { $0.count >= emojiMinimumCount }.map(\.value)
+    }
+}

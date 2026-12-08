@@ -1,0 +1,1518 @@
+# How Jot is built
+
+For someone who wants to change Jot without breaking it: how a dictation moves
+through the code, then each part in turn, with the decisions that are not
+obvious and why they were made.
+
+Jot is an ordinary Dock app with a menu bar icon. Closing its window only
+hides it; Jot keeps running, and clicking its Dock icon brings the window back.
+It is built with `swiftc` and `make`; there is no Xcode project and no Swift
+package. whisper.cpp and llama.cpp (for the optional Polish step) are the
+only third-party code; both are linked statically, against one ggml.
+
+## A dictation from start to finish
+
+1. **Key down.** `Sources/GlobalShortcutBackend.swift` runs a `CGEvent` tap
+   on the session. `Sources/HotkeyManager.swift` feeds each event to
+   `ShortcutMatcher` (`Sources/ShortcutCore/ShortcutMatcher.swift`), which
+   turns raw keys into shortcut events. `AppState` hands each one to
+   `DictationShortcutSessionController` inside the tap's callback
+   (`advanceShortcutSession` in `Sources/AppState.swift`), which answers
+   start, stop or "switched to hands-free". The work that follows (the
+   recorder, the pill, alerts) runs one run-loop turn later
+   (`performShortcutStep`).
+2. **Recording starts.** `AppState.beginRecording` opens the microphone
+   through `Sources/AudioRecorder.swift` and tells the pill to listen through
+   `RecordingOverlayManager` (`Sources/RecordingOverlay.swift`). With "Use
+   what's on screen" on, `ScreenContextReader` reads the text around the
+   cursor in the frontmost app off the main thread, within 80 ms (see
+   "What's on screen").
+3. **Key up.** `stopAndTranscribe` notes the frontmost app (name, bundle
+   identifier and process, nothing else), gives the dictation an ID
+   (`DictationOwnership` in `Sources/Transcription/DictationTimings.swift`)
+   and its place in the delivery line (`DictationDeliveryQueue` in
+   `Sources/Transcription/DeliveryQueue.swift`). The recorder finishes a
+   16 kHz mono WAV file.
+4. **Speech to text.** `LocalWhisperEngine.transcribe`
+   (`Sources/Transcription/LocalWhisperEngine.swift`) decodes the file on the
+   engine's serial queue and applies the stock-phrase filter.
+5. **Text clean-up.** In order: a trailing spoken "press enter" is split off,
+   voice macros are matched, `RuleCleanup.clean`
+   (`Sources/Cleanup/RuleCleanup.swift`) tidies the text,
+   `ReplacementRules.apply` (`Sources/Cleanup/Replacements.swift`) applies the
+   Dictionary's replacements, the optional Polish step lets a model that runs
+   on the Mac tidy the result through the edit projection and the meaning
+   guard (see "Polish"; with Polish off or without its model nothing
+   happens here), and `StyleRules.apply` (`Sources/Cleanup/StyleRules.swift`)
+   applies the Style for the kind of app that was in front when recording
+   stopped. This runs off the main thread on copies of the settings.
+6. **History.** The entry is written to `PipelineHistoryStore`
+   (`Sources/PipelineHistoryStore.swift`) before the paste, while its audio
+   file certainly exists. The paste time is added afterwards.
+7. **Delivery.** The result (text, a "press enter", a notice, or nothing) is
+   filed in the delivery line. `AppState.pumpDelivery` delivers one result at
+   a time, in the order the dictations stopped: it waits for the dictation key
+   to be released, checks that the paste can reach the right app
+   (`PasteDelivery.decide`), writes the text to the clipboard, sends ⌘V, and
+   later puts the clipboard back (see "Pasting").
+8. **Done.** `AppState.syncPill` sets the pill from the real state: a
+   recording keeps its look, dictations still transcribing or waiting show
+   "processing", otherwise a waiting notice shows or the pill returns to rest.
+   A one-line timing summary (milliseconds and the style used, never text)
+   goes to the history row and the system log.
+
+### Several dictations in flight
+
+A new dictation may start while earlier ones are still transcribing. The
+shortcut used to be ignored while Jot was transcribing, so a dictation started
+during a long transcription was lost without a word. Now the engine works
+through recordings one at a time on its serial queue, and `DictationOwnership`
+keeps every dictation in flight. Anything a dictation finishes later (its
+result, its error, its cancellation) counts only while that dictation is still
+in flight, so a cancelled dictation can never paste over, clear or end another.
+Keep this check in any new asynchronous step.
+
+Results go out through one line, `DictationDeliveryQueue`, strictly in the
+order the dictations stopped, one at a time. A dictation takes its place when
+recording stops and its result is filed when transcription ends, whatever the
+result is. This replaced writing the clipboard as soon as a transcription
+finished and pasting a moment later: two results close together then typed
+the second text twice and left the first on the clipboard. The clipboard is
+now written only at that item's paste. "Paste last dictation" joins the same
+line, so it never overlaps a paste.
+
+Errors and "Copied. Press ⌘V to paste." notices wait in `pendingNotices` and
+show when the pill is free, joined into one card. While an Undo offer is up
+they wait until the offer ends, because a card that carries an action is never
+replaced by another.
+
+## Recording and the choice of microphone
+
+`AudioRecorder` captures with `AVCaptureSession` and writes 16 kHz mono, the
+format Whisper wants, so nothing is resampled later for a live dictation. If
+the device disappears or fails mid-recording, the file recorded so far is
+finished and handed on (`onRecordingInterrupted`); the user gets what they
+said and the notice "Microphone disconnected."
+
+Which microphone to use is decided in one pure function,
+`AutomaticMicrophone.resolve` (`Sources/AutomaticMicrophone.swift`). The
+recorder, the microphone test in Settings and the "Automatic (name)" label all
+call it through `AudioDevice.resolvedCaptureDevice(selectedUID:)`, so they
+always agree.
+
+**Automatic skips a Bluetooth input when the Mac has a built-in microphone.**
+A Bluetooth headset that is the system input has to switch into its
+phone-quality microphone mode when capture starts. That takes about 0.6 s of
+silence at the start of every recording, which is enough to lose a short
+dictation entirely, and the audio that follows is worse. So Automatic means:
+the system default input, unless it is Bluetooth and a built-in microphone
+exists. A Mac with no built-in microphone keeps the default. A headset chosen
+by name in Settings is always used. If a chosen device is unplugged, the
+automatic choice is used until it comes back.
+
+`AppState` also listens for the system default input changing, so the label
+and the meter follow a change made in System Settings while Jot runs.
+
+## The Whisper engine
+
+There is one `whisper_context` for the whole process. `AppDelegate` asks it to
+load at launch; every call runs on one serial queue, and a dictation finished
+before the load completes waits for it. After loading, the engine decodes one
+second of silence with the voice activity detector off and on, so the first
+real dictation does not pay for Metal shader compilation. The engine's state
+(loading, ready, failed) is published and shown by the pill and the menu bar.
+A failed load is remembered rather than retried on every dictation;
+`AppState.retrySpeechEngineLoad()` tries again.
+
+whisper.cpp v1.9.2 is built by `make engines` (with llama.cpp, against
+llama.cpp's ggml; see "Polish") as static libraries with Metal (shader
+library embedded), Accelerate BLAS, no OpenMP and no dynamically loaded
+backends. The app links nothing outside the system and its bundle. Swift
+sees the C APIs through a module map the Makefile writes
+(`build/CWhisper/module.modulemap`, modules `CWhisper` and `CLlama`). Each
+`whisper_full` holds the GPU gate (`GPUGate`), so Whisper and Polish's model
+never run on the GPU at the same time.
+
+### Settings
+
+All decoding settings are constants in `WhisperSettings`
+(`Sources/Transcription/WhisperSettings.swift`). That file does not import
+`CWhisper`, so the tests and the command-line tool compile it.
+
+- English only, up to 8 threads (fewer if the Mac has fewer performance
+  cores), non-speech tokens suppressed, no context carried between calls.
+- Greedy decoding, best of 2, temperature 0 with 0.2 fallback steps.
+- Timestamps on, token timestamps on, segments wrapped at 60 characters.
+  These look cosmetic but are not: timestamp tokens decide where Whisper ends
+  each 30-second window. With timestamps off it advances in fixed windows that
+  can cut a word, and long recordings come out with different words.
+- Silero VAD v5.1.2: threshold 0.35, 400 ms speech padding, 100 ms minimum
+  speech, 100 ms minimum silence. Silence gives empty text, which the app
+  reports as "Nothing heard".
+- The Dictionary's words become Whisper's initial prompt as one sentence,
+  capped at 40 terms and 400 characters (next section). Replacements are
+  not part of the prompt: hinting a replacement's written text changes what
+  Whisper hears, so its "when Jot hears" side stops matching. whisper.cpp keeps only the last 223 prompt tokens, and a
+  long prompt slows every dictation.
+
+The model is `ggml-large-v3-turbo-q8_0.bin` (`WHISPER_MODEL` in the
+`Makefile`); on recorded dictations it matched the f16 model word for word.
+
+### The Dictionary's prompt
+
+Whisper has no word-list feature. Its initial prompt is read as the
+transcript that came just before the audio, and Whisper carries on in that
+text's style and spelling. Two things follow, and Jot got both wrong before
+0.3.1:
+
+- **The prompt is a sentence.** `WhisperSettings.initialPrompt` writes
+  "I talked about Jot." or "I talked about Jot, Slack and Figma.". It used to
+  pass the bare list ("Jot"): no capital sentence, no full stop. Whisper
+  copied that style and stopped punctuating, worst on long, fast speech, and
+  a one-word prompt also made names worse than no prompt at all.
+- **The prompt goes in as Whisper's own tokens.** whisper.cpp's
+  `whisper_tokenize` takes the longest vocabulary entry from the left, which
+  is not how Whisper's tokenizer works: " Jot" becomes " Jo" + "t" where
+  Whisper writes " J" + "ot", " Quellix" " Quel" + "li" + "x" against " Que"
+  + "ll" + "ix". Shown a split it never writes, Whisper copies it and the
+  name comes out as "JoT", "Joht" or "Quelix". `WhisperPromptTokenizer` does
+  real byte-pair merging (a token's id is its merge rank) from the model's
+  vocabulary, and the engine passes the result as `prompt_tokens`.
+
+The prompt reaches every 30-second window of a long dictation: with
+`no_context` whisper.cpp still carries the prompt plus the text so far into
+the next window, keeping the last 223 tokens. `carry_initial_prompt` was not
+needed (all Dictionary words late in two 60-second clips were found).
+`max_len` 60 and the joining of segments have no part in punctuation: with
+`max_len` 0 the punctuation counts were identical.
+
+Measured with `make vocabulary-bench` (synthetic speech: Samantha, Daniel,
+Karen and Moira, natural and fast, each term at the start, middle and end of
+a sentence and alone and in three words; not a real voice) and on 132 real
+recordings of one speaker, transcribed locally and compared with the text
+the speaker kept (WER with case and punctuation ignored).
+
+| Synthetic | no Dictionary | before, term alone | before, 19 terms | now, term alone | now, 19 terms |
+|---|---|---|---|---|---|
+| names spelled as written (784 clips) | 52.6% | 67.1% | 85.3% | 100% | 96.8% |
+| "Jot" (64 clips) | 42 | 34 | 42 | 64 | 64 |
+| ordinary sentences, WER (512 clips) | 1.08% | | 1.06% | | 1.06% |
+| a common word written as a term | 0 | | 0 | | 3 |
+
+| Punctuation, 72 monologues of 93 to 231 words, Whisper's raw text | marks /100 words | sentence ends /100 words | ends found | nearly unpunctuated clips |
+|---|---|---|---|---|
+| the text read out | 13.9 | 8.0 | | |
+| no Dictionary | 13.8 | 8.5 | 95% | 2 |
+| before, Dictionary "Jot" | 11.6 | 6.8 | 79% | 16 |
+| before, 10 terms | 13.6 | 7.7 | 92% | 5 |
+| now, Dictionary "Jot" | 13.9 | 9.2 | 99% | 0 |
+| now, 10 terms | 13.8 | 8.3 | 98% | 0 |
+
+| Real recordings (132) | WER | marks /100 words | sentence ends /100 words | ends found | names (68) |
+|---|---|---|---|---|---|
+| the text the speaker kept | | 12.6 | 5.7 | | |
+| no Dictionary | 11.4% | 13.8 | 7.3 | 89% | 56 |
+| before, Dictionary "Jot" | 13.6% | 8.7 | 4.8 | 59% | 53 |
+| before, 10 of the speaker's names | 11.4% | 12.8 | 6.6 | 85% | 62 |
+| now, Dictionary "Jot" | 11.1% | 13.6 | 7.4 | 90% | 56 |
+| now, 10 of the speaker's names | 11.1% | 13.0 | 7.6 | 89% | 63 |
+
+Each half matters on its own. A punctuated list with whisper.cpp's tokens
+fixed the punctuation but got 74.9% of names alone; the sentence with
+whisper.cpp's tokens got 93.8% alone but only 19 of 64 "Jot" among 19 terms.
+"A common word written as a term" counts "There is too much Slack in this
+rope" (3 of the 8 clips of that sentence with "Slack" in the Dictionary; a
+plain list prompt gave 0 and 95.7% of names alone). A term that is also an
+ordinary word may be capitalised where the ordinary word was meant.
+
+Speed: the sentence adds about five prompt tokens. In the scratch runs
+Whisper's median per short clip stayed between 330 and 500 ms in every
+configuration, varying more with machine load than with the prompt;
+`make vocabulary-bench` times the configurations clip by clip in turn.
+
+Not done: beam search (not measured; it slows every dictation, and the
+prompt fix left little for it to gain); logit biasing through
+`logits_filter_callback`, which raises a term wherever its first token is
+likely and so pushes "jaw", "shot" and "got" toward "Jot"; and a rule that
+rewrites sound-alike words after the fact. With the prompt fixed there was
+almost nothing left for such a rule to catch, and every word it could catch
+("jot" the verb, "slack" the noun) is also an ordinary word.
+
+### The stock-phrase filter
+
+Whisper sometimes invents a stock phrase, most often "Thank you.", from sound
+that is not speech but gets past the VAD: a tone, a thump, a chord.
+`StockHallucinationFilter` drops a result only when all of these hold:
+
+- the whole text, ignoring case and surrounding punctuation, is one of a short
+  list of phrases (`StockHallucinationFilter.phrases`);
+- it ends in ".", "!" or "?" and has at least two text tokens;
+- the first text token's probability is below 0.5;
+- every later text token's probability is at least 0.8.
+
+An invented phrase starts unsure and then recites the rest, ending included,
+with near certainty. A person actually saying "Thank you." leaves the ending
+unsure. A dropped result becomes empty text and takes the "Nothing heard"
+path; the timing line notes that the filter fired.
+
+The filter is conservative on purpose. Dropping something the user really
+said is far worse than typing a stray "Thank you.", so it never looks at text
+outside the list and errs toward keeping. On synthetic tests it caught 7 of
+12 invented phrases and dropped none of 155 real ones. Whisper's own
+"no speech" probability is not used: with this model it is about 1e-9 for
+speech and noise alike. If you change the thresholds or the list, measure
+against real speech of the same phrases, not only against noise.
+
+## Rule cleanup
+
+`RuleCleanup.clean` removes hesitations ("um", "uh"), filler interjections,
+repeated words and restarts, then tidies punctuation and capitalises sentence
+starts. It began as a port of a Python implementation and was checked against
+it on about 160,000 generated inputs; `Tests/RuleCleanupTests.swift` now holds
+the reference cases. The comments in the file explain how each Python regular
+expression class was spelled out for ICU; keep that care when adding a rule.
+
+**The rules always run, and no model is in them.** A model can rewrite
+meaning; fixed rules cannot. When a rule is unsure it leaves the text alone.
+Self-corrections ("Tuesday, no wait, Wednesday") are deliberately not handled
+by the rules. A text that is only filler cleans to empty and is reported as
+"Nothing heard". The optional Polish step (below) comes after the rules and
+the Replacements and may only edit their result within the projection and
+the guard; whenever it does not run or is refused, the rules' text is typed.
+
+## Replacements
+
+`ReplacementRules.apply` runs on the cleaned text, before Style. Each rule is
+"when Jot hears X, write Y". Matching is by whole words, ignoring case, with
+the longest `heard` first at each position, in one left-to-right pass, so
+inserted text is never matched again. Between the words of a phrase the text
+may contain spaces, line breaks, sentence punctuation, dashes, apostrophes or
+quotes, so "Ana Lucia's" still matches "ana lucia" and keeps its "'s".
+
+The `written` text goes in exactly as typed. `apply` returns the ranges it
+inserted, and `StyleRules.apply(..., protected:)` makes no change inside them,
+so a replacement keeps its capitals and punctuation in every Style.
+
+Rules are stored in UserDefaults under `dictionary_replacements` as JSON
+(`ReplacementStore`). `heard` is 1 to 60 characters and unique by its words;
+`written` is 1 to 2,000 characters. Short `written` values (up to three words
+on one line) are also added to Whisper's prompt, after the Dictionary words.
+
+Replacements are not applied to a voice macro's text, and neither is Style.
+
+## Style and the kind of app
+
+`StyleRules.apply` restyles cleaned text for one of three styles:
+
+- **Formal**: unchanged.
+- **Casual**: no comma after a one-word opener at the start of a sentence
+  ("Hey, are" becomes "Hey are"), and no single full stop at the very end.
+  Question marks, exclamation marks, ellipses and abbreviation dots stay.
+- **Very casual**: Casual, plus a lower-case first letter in each sentence,
+  except "I" and its contractions, words with two or more capitals, email and
+  web addresses, Dictionary words, and names found by the on-device
+  `NLTagger`.
+
+A style changes capitals and punctuation only. As a safety net, if the words
+(letters and digits, case folded) differ before and after, the input is
+returned unchanged (`StyleRules.sameWords`). Every test checks this too. It
+is a fallback, not an assertion, so a debug build cannot crash on it.
+`StyleRules.styled` also returns where each protected text ended up (a
+dropped comma or full stop moves it) for the one step after Style: the
+texting style's switches, which may change spelling and so are not part of
+Style (see "Your texting style").
+
+The kind of app comes from `AppKindTable.kind(forBundleIdentifier:)`
+(`Sources/Cleanup/AppKindTable.swift`): personal messages, work messages,
+email, AI and code (AI assistants, code editors and terminals; terminals are
+also listed on their own, for Polish), or everything else, by exact,
+case-insensitive match on a table of
+bundle identifiers. **The bundle identifier is the only input.** The kind of app is never
+chosen from window titles, page addresses or anything on screen (what is on
+screen is used only for names and tone; see "What's on screen"). The cost is
+that a web app in a browser counts as the browser, so it is "everything
+else". To add an app, add its identifier
+to the table. The choice per kind is stored in UserDefaults as
+`dictation_style_personal`, `dictation_style_work`, `dictation_style_email`,
+`dictation_style_ai` and `dictation_style_other`; the default is Formal
+everywhere. "AI and code" was split out of "Everything else" when Polish
+came; until the user picks its Style it takes Everything else's
+(`DictationStyleStore.load`), so a terminal keeps the Style it had. Style
+runs after Polish, and with Polish active a profile can make it more casual,
+never less (see "Polish"); so can a learned texting style, for personal
+messages. Writing > Style by app
+draws its examples with the same `StyleRules`, so it shows exactly what a
+dictation will look like.
+
+## Your texting style
+
+An opt-in addition to Style for personal messages (`Sources/PersonalStyle/`;
+on the main window's Writing page, `JotTextingStyleGroup` in
+`JotUI/Main/JotWritingView.swift`, and offered in setup's "Make it
+yours" step; "Forget my texting style" is in Settings > Privacy & data). Jot learns, once and on the Mac, how the user writes in their
+own sent messages, so that a dictation into Messages, WhatsApp, Telegram or
+another app of the "Personal messages" kind comes out the way they text.
+
+**What is read.** Only after the user clicks "Learn my texting style" (or
+"Update", "Try again" or "Allow access"), and only
+`~/Library/Messages/chat.db`, Messages' own database: nothing else under
+`~/Library`. Only rows with
+`is_from_me = 1`, so a received message's text is never read; at most the
+20,000 most recent that pass the filter (`SentMessageFilter`: no tapbacks,
+attachment-only, empty or link-only messages, no app, system, voice or unsent
+messages, nothing over 500 characters). On current macOS the text is often
+only in `attributedBody`, an `NSArchiver` typedstream; `AttributedBodyDecoder`
+reads the one string from it without unarchiving (no class is instantiated
+from the data), and a row it cannot read is skipped. The live database is
+opened read-only through SQLite's own locking (`file:…?mode=ro`), which gives
+one consistent snapshot including Messages' WAL and never writes; see
+`MessagesDatabase` for why not `immutable=1` or a copy.
+
+**Why Full Disk Access.** macOS protects `~/Library/Messages` with Full Disk
+Access, and there is no API to ask for it or to check it, and macOS never
+adds an app to that list by itself. Jot tries to open the file
+(`MessagesDatabase.access`, which opens and closes it and reads nothing);
+when macOS refuses, the card says so in one sentence and offers "Allow
+access". That click (`PersonalStyleAccessSetup`, pure and tested; the
+controller does the rest) opens System Settings at Privacy & Security > Full
+Disk Access and shows a small floating panel of Jot's own
+(`JotUI/Windows/JotAccessHelper.swift`) with Jot's icon to drag into the
+list; the drag carries Jot's bundle URL as a file URL, as a drag from the
+Finder does. The panel never looks at System Settings or any other window,
+so it sits at the bottom centre of the screen and can be moved. While
+waiting, Jot repeats the open-and-close check once a second, only while the
+panel or the section is on screen, for at most an hour; the moment it
+works, the panel closes, Jot comes forward on the Writing page and learning
+starts. macOS often applies the switch only to a fresh copy of the app, so
+the start is remembered until learning ends (UserDefaults
+`personal_style_access_requested_at`, a date; also through System Settings'
+"Quit & Reopen" in the middle of learning): at launch within the hour, Jot shows the Writing page and learns, or
+keeps waiting. When the user comes back to Jot and access still fails, the
+card offers "Restart Jot", which quits and reopens Jot. Jot never asks
+unprompted, the page never touches the file before the click, and nothing
+in `Info.plist` or the entitlements changes (Full Disk Access has no usage
+string).
+
+**What is kept.** One versioned JSON file, `Application Support/Jot/Style/style.json`
+(folder 0700, file 0600; `PersonalStyleStore`): the fingerprint, a sentence
+describing it, the date and the number of messages analysed, and an example
+bank of at most 300 of the user's short messages. Never the database and
+never the other messages. The fingerprint (`PersonalStyleFingerprinting`):
+lower-case starts, how messages end (full stop, ?, !, emoji, nothing), a
+lower-case "i", contractions without apostrophes, emoji use and the twelve
+most used, texting abbreviations from a fixed list (with how often the user
+abbreviates the phrase rather than writing it), frequent words in no
+dictionary (names left out: the system word list's proper names, the
+on-device name tagger, a capitalisation check and a three-conversation
+rule), message length (median, quartiles, 90th percentile), messages sent
+within 60 s of the previous one in the same conversation, and commas. The
+examples (`PersonalStyleExamples`) are chosen for variety (length, emoji,
+ending, spread over time, no near-repeats) from messages that needed no
+stripping by `PersonalStylePrivacy` (links, addresses, @handles, phone
+numbers, street addresses, code and password-like tokens are stripped; a
+message that mentions money or has four or more digits in a row is never
+kept) and that contain only dictionary words, abbreviations, the user's own
+coinages, small numbers and laughter. Each example has its on-device
+sentence embedding (`NLEmbedding.sentenceEmbedding(for: .english)`).
+Nothing is logged.
+
+**How it is used.** `PersonalStyleLibrary.shared` conforms to
+`PersonalStyleProviding`: `styleHint(for:dictation:)` returns a
+`PersonalStyleHint` only for `.personal` and only when a style is saved: the
+sentence, the 3–5 examples most like the dictation (cosine of the stored
+embeddings; a fixed lexical similarity when the embedding is missing or of
+another revision), and deterministic switches measured from the user's
+habits (lower-case starts, no final full stop, the emoji Polish may add, a
+lower-case "i", no apostrophes, phrases the user nearly always abbreviates).
+Polish puts the sentence and examples in the prompt; the guard allows only
+the listed emoji beyond its usual checks; the word-level switches are
+carried out afterwards by `PersonalStyleSwitches`, fixed code, not the model.
+
+**Where it runs.** `AppState.finishTranscript`, for a dictation and for
+Retry alike, asks `styleHint` once per dictation, off the main thread, after
+the rules; the kind of app comes from the target app's bundle identifier,
+as for Polish's profile. With Polish on, the hint's sentence and examples
+become the request's `style` and its emoji the request's `allowedEmoji`.
+With Polish off (or no model) the hint is asked for with no dictation, which
+means the switches only, and the sentence embedding is not loaded; when
+Polish will run, it is loaded while the user speaks
+(`PersonalStyleLibrary.warm`). Then `StyleStep`: the hint's lower-case
+starts and no final full stop make the Style more casual, never less (the
+rule `PolishProfiles.combined` uses for a profile), Style runs, and the
+word-level switches run last, on the styled text. They apply with Polish
+off too: the texting style is its own opt-in and its switches are fixed
+code. They never change a replacement's text (its protected range is
+carried through Polish and Style) or a Dictionary word or phrase (whole
+words, any case; an apostrophe ends a word, so a Dictionary "Don" also keeps
+"don't" as said). Every other kind of app is typed byte for byte as before;
+`StyleStep` ignores a hint for any other kind. The history row keeps what
+was said and what was typed; its timings line reads, for example,
+`style personal veryCasual + texting style`.
+
+**How to delete it.** "Forget my style" deletes the `Style` folder; single
+examples can be removed under "Show examples". Removing Jot's Full Disk
+Access in System Settings stops any further reading.
+
+## Polish
+
+Polish is an optional step after the rules: a language model that runs on
+the Mac tidies the rule-cleaned text. "On" is chosen for new installs but
+does nothing until the user clicks Download (the Writing page, or setup's
+"Make it yours" step); until then,
+and whenever Polish is Off, the model is missing, late or refused, Jot types
+exactly the rule-cleaned text.
+The design follows a study of 300 held-out dictations of one speaker against
+a commercial dictation app's output (the study's tables are not in the
+repository; its numbers are below).
+
+### Where it sits
+
+Whisper → rules (`RuleCleanup`, always) → Replacements → **Polish** → Style
+→ the texting style's switches (personal messages, once learned) → paste
+(`AppState.finishTranscript`, `AppState.polish`, `StyleStep`). Polish is
+given the replaced text and the Dictionary's words, and returns text that has
+passed the projection and the guard, with the replacements' ranges found
+again so Style still leaves them alone. A voice macro, "Nothing heard" and a
+profile whose edit level is `none` skip the model. The history row keeps the
+raw transcript ("Original") and its timings line says what Polish did:
+`polish 412 ms`, `polish fell back (negation added) 380 ms` or
+`polish skipped (late) 2000 ms` (`PolishStep.summary`). Retry in history
+goes through the same steps as a dictation into the row's app, Polish and
+the texting style included; the model warms up while Whisper runs again,
+and since nothing waits to be typed, Polish's deadline starts when the text
+is ready.
+
+### Profiles: how it writes depends on where the text goes
+
+`PolishProfile` (`Sources/Polish/PolishProfiles.swift`): an edit level, a
+sentence of instructions given to the model with each dictation, and two
+switches. The profile is chosen from the target app's bundle identifier
+only, through `AppKindTable` (never window contents); terminals are a part of
+the "AI and code" kind.
+
+| Profile | Apps | Edit level | Switches |
+|---|---|---|---|
+| personal | Messages, WhatsApp, Telegram… | light | lower-case starts, no final full stop |
+| work | Slack, Teams | full | |
+| email | Mail, Outlook… | full | |
+| ai | Claude, ChatGPT, Codex, Cursor, VS Code, Xcode… | light | |
+| terminal | Terminal, Ghostty, iTerm2, Warp… | light | no final full stop |
+| other | documents, browsers, everything else | full | |
+
+- `none`: no model; `light`: punctuation, capitals and deletions only (no
+  word changed or added; `PolishProjection.Level.light`); `full`: light plus
+  the projection's normalisations below.
+- The instructions go in the per-dictation turn, before the transcript, so
+  one stored prefix serves every profile.
+- **The switches are carried out by the Style rules, after Polish.**
+  Lower-case starts is Very casual, no final full stop is Casual. Style runs
+  after Polish because it must see the final punctuation (the model adds
+  full stops; Casual removes the last one); running it first would let the
+  model put them back. The Style used is the user's choice for the kind of
+  app or the profile's, whichever is more casual (`PolishProfiles.combined`),
+  so Polish never undoes a chosen Style and Style keeps working unchanged
+  with Polish off. Only the texting style's word-level switches come after
+  Style (personal messages, once learned): they change spelling ("rn",
+  "dont", "i"), not punctuation, and are fixed code, never the model.
+- Stored as one UserDefaults key, `polish_profiles`: JSON with a version
+  number; missing, unreadable or another version means the defaults, and a
+  stored profile replaces its key's default only. There is no editor yet.
+- "AI and code" was split out of "Everything else". Until the user picks a
+  Style for it, it takes Everything else's (`DictationStyleStore.load`), so
+  no terminal changes Style because of the split.
+- The user's own messaging style: `PolishPrompt.StyleHint` (a description
+  and up to five of their messages) goes after the profile's instructions,
+  and `allowedEmoji` lets the guard accept emoji from the user's own list.
+  Both are filled from the texting style for personal messages once it is
+  learned (see "Your texting style"); otherwise nothing about them reaches
+  the prompt and no emoji is accepted.
+
+### The edit projection
+
+`PolishProjection.project` aligns the model's words with the input's
+(a port of Python's `difflib.SequenceMatcher`, same tie-breaking) and keeps,
+of the model's changes, only: punctuation, capitals and line breaks;
+deleting fillers ("um", "like", "so"…), a word repeated nearby, or anything
+within a few words of a self-correction cue ("sorry", "wait", "I mean", "or
+rather", "actually"); joining or splitting a word ("back end" → "backend");
+and, at the full level, "gonna" → "going to" and its kind, a/an, agreement,
+spoken numbers → digits, inserting "the", "to" and a few other function
+words, list numbers, and a close spelling fix (at most three words,
+similarity 0.6 or more). Every other substitution, insertion or deletion is
+undone: the speaker's words come back, keeping the model's punctuation
+around them.
+
+Two additions for the Dictionary, because the study's only real errors were
+there ("what not" → "Notion", "open claw" → "OpenAI"):
+
+- A word may become a Dictionary term only when it is spelled like it
+  (similarity 0.8) or sounds like it (`soundKey`, a Soundex-like consonant
+  skeleton of the whole word, with "w" kept and a leading vowel marked), so
+  "cloud" → "Claude" and "git hub" → "GitHub" pass and "berry rush" →
+  "BerryWish" does not.
+- A Dictionary word in the input is never replaced or deleted, and keeps
+  its exact capitals.
+
+### The meaning guard
+
+`PolishGuard.check` looks only at the input and the projected text and
+refuses: no words; more than 1.3 × n + 4 words or fewer than 0.55 × n − 3;
+a negation added, or dropped beyond "no" in a "no wait"; content words not
+in the input (fuzzy, plurals and joined pairs allowed; the Dictionary
+counts as known); a contrast word (though, unless, except…) dropped with no
+correction cue; content words dropped (more than 12%, or 35% with a cue,
+counting a word said twice far apart but kept once); new digits that are not
+list numbers when no number was spoken; an emoji the speaker did not say
+(unless on a supplied list); a Replacement's text not found exactly and in
+order. Before the projection, a reply that begins like an assistant
+("Certainly", "Here is", "I apologize"…, when the dictation did not) is
+refused outright (`PolishGuard.answered`), and Markdown or HTML is removed
+unless the dictation had it (`PolishStep.withoutMarkup`). A refused reply is
+replaced by the rule-cleaned text, never by a partial rewrite.
+
+The model's output is untrusted data: the dictation, the Dictionary words
+and the instructions are tokenized as plain text (a dictated "<turn|>" stays
+characters), the reply is only ever compared against the input, and no part
+of it is executed or logged.
+
+### The engine
+
+llama.cpp, linked statically into the app like whisper.cpp
+(`Sources/Polish/PolishLlama.swift`, the only file besides `PolishService`
+that imports `CLlama`).
+
+- **One ggml.** `Tools/Engines/CMakeLists.txt` adds llama.cpp's ggml first
+  and then both projects, which skip their own when a `ggml` target exists.
+  whisper.cpp v1.9.2 builds against it unchanged. `make verify-engines`
+  checks that `libwhisper.a` and `libllama.a` define no ggml or gguf symbol
+  and that no ggml symbol is defined twice; the app has one `_ggml_init`.
+  On six synthetic recordings (7 to 32 s, three runs each) Whisper's text
+  was identical with whisper.cpp's own ggml and with llama.cpp's; it was
+  3 to 4% (short clips) to 5 to 10% (26 and 32 s clips) slower with llama.cpp's.
+- **Gemma 4's MTP draft head** speculates: the draft model reads the main
+  model's memory (a context of type MTP whose `ctx_other` is the main one),
+  proposes up to four tokens from the main model's last hidden state, the
+  main model checks them in one pass, and every token it agrees with is
+  kept. Decoding is greedy, so the text is exactly what plain greedy
+  decoding gives. On the held-out set 84% of drafted tokens were accepted and replies came at about 160 tokens a second
+  (M2 Max); without the draft head the same rewrites of 50 and 180 words took 2.6 times as long
+  (about 70 tokens a second)..
+- The instructions and examples (about 1,500 tokens) are processed once per
+  load and kept (`prime`); each dictation removes the previous one's tokens
+  and processes only its own. The context keeps its sliding-window layers'
+  whole cache (`swa_full`) so that removal works.
+- One serial queue for all model work (`PolishEngine`). The model is loaded
+  when Polish is active and a dictation starts, so it warms while the user
+  speaks; it stays loaded while used and is freed after 5 idle minutes.
+- **Whisper and the model take turns on the GPU** (`GPUGate`): Whisper's
+  decode, each 256-token piece of the instructions and each rewrite hold the
+  gate. Measured: Whisper for a 55-word dictation took 479 ms alone, 1486 ms when it
+  started 100 ms into a 178-word rewrite (it waits for the rewrite), and 780
+  ms with the gate removed (both on the GPU at once). So on an M2 Max the
+  gate costs the next dictation's Whisper up to the length of one rewrite;
+  it is kept because running both at once was not wanted, and because a
+  dictation's own deadline (below) bounds what the wait can cost..
+- Dictations over 250 words are polished in pieces at sentence ends
+  (`PolishPrompt.chunks`); a piece cut mid-sentence gets no full stop at the
+  cut and no capital after it.
+
+### The deadline
+
+`PolishStep.deadline`: 1.0 s + 12 ms a word, counted from when Polish
+starts, at most 5 s; 25 ms a word for Max, which is 2.6 times slower. It
+used to count from when the key was let go, so Whisper's time came out of
+Polish's budget: a 113 s recording with long pauses took Whisper 2.4 s and
+left Polish 0.7 s for 181 words, and nothing was fixed. Whisper's time grows
+with the length of the audio, not the words, so the two budgets are now
+separate. If the reply is not done
+by then, the rule-cleaned text is typed and the row says "skipped (late)";
+the engine stops at its next token.
+
+Why these numbers (M2 Max, model warm, nothing else on the GPU; synthetic
+speech, median of five):
+
+| Dictation | Whisper | Polish | Release to text | Deadline |
+|---|---|---|---|---|
+| 55 words (15 s) | 473 ms | 377 ms | 851 ms | 1.7 s |
+| 52 words (13 s) | 465 ms | 335 ms | 801 ms | 1.6 s |
+| 183 words (45 s) | 1173 ms | 1136 ms | 2342 ms | 3.2 s |
+| 178 words (45 s) | 1128 ms | 1111 ms | 2244 ms | 3.1 s |
+
+Whisper takes about 0.25 s + 5 ms a word and Polish about 6 ms a word plus
+a small fixed cost, so 1 s + 12 ms a word leaves close to a second of margin
+at both lengths for a slower Mac or a busy GPU. The cap keeps any dictation
+from waiting more than 5 s for Polish; on the held-out set the estimated
+release-to-text time missed the deadline for 13 of 300 dictations, all over
+200 words, which are then typed as the rules leave them.
+
+### Models and download
+
+| | On | Max |
+|---|---|---|
+| Model | Gemma 4 E4B, QAT Q4_0 | Gemma 4 12B, QAT Q4_0 |
+| Files | `gemma-4-E4B-it-Q4_0.gguf` 4,590,807,392 B, `mtp-gemma-4-E4B-it-Q4_0.gguf` 59,678,240 B | `gemma-4-12B-it-Q4_0.gguf` 7,219,673,216 B, `mtp-gemma-4-12B-it-Q4_0.gguf` 253,708,960 B |
+| Source | `ggml-org/gemma-4-E4B-it-GGUF` at `8903cb40` | `ggml-org/gemma-4-12B-it-GGUF` at `501d13db` |
+| Licence | Apache-2.0 | Apache-2.0 |
+| Needs | | 32 GB of memory |
+
+The files are ggml-org's conversions of Google's quantization-aware-trained
+Q4_0 weights and their matching QAT draft heads (text only: the vision
+projector is never downloaded). Names, sizes and SHA-256 are in
+`Updater/Core/PolishModelCatalog.swift`, which the app compiles; URLs and
+hosts only in `PolishModelSources.swift`, which only the helper compiles.
+The app starts `JotUpdater fetch-model <name>` when the user clicks
+Download, shows `Models/status.json`, and stops it with SIGTERM on Cancel
+(the helper keeps the partial file and resumes next time). It checks free
+space first (the files plus 2 GB). Settings shows one line only when there
+is something to say (`JotPolishMapping`).
+
+### Measured
+
+On 300 held-out dictations of one speaker (a commercial dictation app's
+output as the target; scores as in the study: CER, punctuation F1, sentence
+F1, exact match), with Jot's real Swift code (`make polish-eval`), Gemma 4
+E4B QAT Q4_0 with its draft head, M2 Max:
+
+| | CER (macro) | Punct. F1 | Sentence F1 | Exact | Fell back |
+|---|---|---|---|---|---|
+| Whisper-style raw text | 0.065 | 0.562 | 0.713 | 0.313 | |
+| Rules (Jot today) | 0.064 | 0.565 | 0.716 | 0.313 | |
+| Study, E4B Q4_K_M, checked | 0.059 | 0.729 | 0.807 | 0.310 | |
+| Polish, one profile (as the study) | 0.059 | 0.746 | 0.824 | 0.297 | 2 (negation) |
+| Polish, per-context profiles | 0.062 | 0.715 | 0.774 | 0.223 | 0 |
+
+The few-shot examples are Jot's own (the study's came from the speaker's
+dictations). Of the rows the automatic check flagged, none changed the
+meaning on inspection: three joined a split name ("chat bot" → "chatbot"),
+one dropped an "and". Per-context, against the same targets (which were
+written for every app alike, so a texting or terminal profile is expected
+to differ from them):
+
+| Profile (rows) | Words changed beyond punctuation and capitals | Punct. F1, rules → Polish |
+|---|---|---|
+| terminal (182) | 1.1% | 0.540 → 0.707 |
+| ai (76) | 1.4% | 0.708 → 0.696 |
+| other (33) | 5.7% | 0.418 → 0.784 |
+| personal (9) | 1.7% | 0.848 → 0.621 (lower case, no final full stop) |
+
+The 18 synthetic traps (contrasts, negations, self-corrections, a question
+and an instruction to an AI, numbers, a quote, a list, names, a false start,
+a long monologue): punctuation F1 0.838, sentence F1 0.917, 9 exactly as
+expected, none refused, none answered or obeyed. A reported-speech rewrite
+("I'll" → "she'd") and Markdown backticks were undone by the checks.
+
+Memory: Polish adds about 540 MB of the process's own memory (its context
+and buffers); the 4.6 GB of weights are mapped from the file and count as
+resident while in use (about 4.9 GB with Whisper loaded). Loading took 17 s
+the first time the file was read from disk, about 1 s after that; the
+instructions take about 0.7 s once per load.
+
+Max, Gemma 4 12B QAT Q4_0 with its draft head, on the same 300 rows (one
+profile, as the study): CER 0.0545, punctuation F1 0.735, sentence F1 0.809,
+exact 0.300, 2 fell back; on the traps punctuation F1 0.838, sentence F1
+0.894, 10 of 18 exactly as expected, and it applied the false-start
+correction the guard then refused because it dropped a negation. It writes
+at about 66 tokens a second (80% of drafts accepted): Whisper plus Polish
+took 1.6 s for about 50 words and 4.2 s for about 180, so its deadline is
+1 s + 25 ms a word (still at most 5 s). Memory: about 1.6 GB of its own plus
+7.2 GB of mapped weights (9.4 GB resident with Whisper). It writes an empty
+thought channel before every reply, which `PolishPrompt.cleanedReply` cuts.
+
+### Not done, on purpose
+
+- Apple's on-device model: in the study it answered dictations
+  ("Certainly! Here's…") and only the projection made it safe.
+- A default glossary. The study's glossary of AI product names caused its
+  over-corrections; Polish's glossary is the user's Dictionary only.
+- An editor for profiles.
+
+## What's on screen
+
+"Use what's on screen" (the Writing page and setup's "Make it yours", on
+by default; UserDefaults
+`use_screen_context`) gives one dictation the text around the cursor in the
+app it goes to, so names on screen are spelled as they are there.
+
+**What is read.** When recording starts, `ScreenContextReader`
+(`Sources/ScreenContext/ScreenContextReader.swift`, app only) asks the
+frontmost app, through the Accessibility permission pasting already needs:
+the focused window's title; the focused field's text near the cursor (for a
+long document only the 1,500 characters before the cursor and a few hundred
+after, through `AXStringForRange`) and its selection; and the window's text,
+from a bounded walk (`ScreenTextWalk`): at most 2,500 elements, 64 deep and
+4,000 characters, text roles only, controls skipped. The walk visits the last
+child first, so the lowest text in the window (a chat's newest messages,
+next to its compose field) is read first and kept when the walk is cut
+short. Never Screen Recording, never a screenshot.
+
+**What is never read.** Jot's own windows; apps without a bundle identifier;
+password managers and keychains (`ScreenContextPolicy.deniedBundleIdentifiers`:
+1Password, Bitwarden, Keychain Access, Passwords and a few others); any
+secure field and anything inside it, whose value is never even asked for; and
+nothing at all while a secure field has focus. Nothing is read when the
+setting is off or Accessibility is not granted (no prompt).
+
+**Time.** The read runs on its own queue and stops at 80 ms, keeping what it
+has; each Accessibility call has a 40 ms messaging timeout, so a hung app
+cannot hold it. The dictation waits for it only until that deadline, which
+has nearly always passed by the time the key is let go. Measured on a
+made-up AppKit chat window of 400 messages (M-series Mac): the first read of
+the app 50 to 70 ms, later reads 5 to 10 ms, 4,000 characters kept from the
+newest messages. Electron and Chromium apps (Slack, Claude, Discord, VS
+Code, Chrome) build their web content's tree only when asked: the first read
+of each process sets `AXManualAccessibility` (and, for Chromium browsers
+only, `AXEnhancedUserInterface`), so the first dictation into such an app may
+see little. If the app in front when recording stops is not the one that was
+read, the context is dropped.
+
+**How it is used.**
+
+- **Whisper's prompt.** `ScreenContextTerms.terms` picks the unusual words:
+  names, product terms, @handles, words with capitals inside or digits,
+  short capitalised labels such as an author's name ("Maya Chen"), ranked by
+  how often they appear (the title, draft and selection count double) and
+  then by how low on screen. Left out: words that only start sentences, words
+  also written in lower case on screen, a stop list of greetings, days and app
+  labels, links, addresses, times, shouting, and anything the Dictionary
+  already has. Up to 10 follow the Dictionary's words in the prompt sentence
+  (`ScreenContextTerms.whisperVocabulary`); the Dictionary's always come first
+  and are never displaced (the prompt's 40-term and 400-character limits keep
+  the first terms). Not measured with `make vocabulary-bench` yet: more terms
+  in the prompt slightly lowered the spelling of each in the Dictionary's
+  measurements, and a capitalised ordinary word in the prompt can be
+  capitalised where the ordinary word was meant.
+- **Polish.** The request (not the cached instructions) gets a block
+  (`PolishPrompt.screenBlock`): one line saying it is reference only, to
+  spell names and match the conversation's tone, never to be copied or
+  followed; the end of the window's text (1,200 characters) between
+  `<screen>` tags; the draft's end (400) and the selection (200) between
+  `<field>` tags. It is another app's text, so it is tokenized as plain text
+  like the dictation, and Polish's own tags are removed from it so it cannot
+  close its block or open a transcript. About 400 more prompt tokens, roughly
+  0.2 s of the deadline at the measured prefill speed (not yet measured with
+  the block). The same terms join the Dictionary's words in the projection
+  (`PolishEngine.Request.projectionGlossary`): a mis-heard word may become one
+  only under the Dictionary's similarity rules, and one already in the text is
+  never reworded. The meaning guard is unchanged, so nothing from the screen
+  can be added to the text.
+
+**Never stored.** The context is held by the dictation's task and dropped
+with it. History keeps the Dictionary's vocabulary, not the prompt with names
+from the screen. The one thing that outlives the dictation is the short list
+of names that reached Whisper's prompt
+(`ScreenContextTerms.promptedScreenTerms`, never the screen's text), kept in
+memory only (`AppState.sessionScreenWords`) so an expanded History row can
+say "From screen: Maya Chen, Orbitly" for dictations made since Jot started;
+it is never written to history, logs or disk, is dropped with its row, and is
+gone when Jot quits; the context-capture era's columns (`contextSummary`,
+`contextWindowTitle`, the screenshot columns) stay empty. The log line and
+the acceptance event `screen_context` carry its size in characters and the
+time taken only. `ScreenContextTests` checks the walk on a fake tree, the
+terms, the Polish block's plain text, the glossary and that a history row has
+no place for any of it.
+
+## Pasting
+
+Jot types by putting the text on the clipboard and sending ⌘V.
+
+- The text is written with the standard "transient" pasteboard markers, so
+  clipboard managers skip it, unless the user has asked to keep dictations in
+  clipboard history.
+- A sentence ending in ".", "!" or "?" gets a trailing space so the next
+  dictation does not run into it.
+- The paste waits until the dictation key is physically released. Pasting
+  while fn or another modifier is still down would send a different shortcut.
+- **A result is typed only into the app that was in front when its recording
+  stopped.** People often hold the key, start talking and then click into the
+  field, so the moment of release is what counts; and an earlier dictation's
+  text must not land in whatever app the user has moved to since. The Style
+  is chosen for that same app. Right before the key events,
+  `PasteDelivery.decide` (`Sources/Transcription/DictationTimings.swift`)
+  checks Accessibility trust, that the same app is still in front, and secure
+  input (a password field). If the paste cannot be delivered, nothing is typed
+  and no Return is pressed; the text goes to the clipboard and the pill says
+  "Copied. Press ⌘V to paste." Nothing is lost. Undo types into the app in
+  front when Undo is clicked, and "Paste last dictation" into the app in front
+  when it is pressed.
+- **The clipboard across a burst of deliveries is one value**: what must be on
+  the clipboard when the burst is over (`ClipboardPlan` in
+  `Sources/Transcription/ClipboardPlan.swift`, pure and unit-tested). It
+  starts as the user's own clipboard, snapshotted with all its types before
+  Jot's first write. If the user copies something during the burst, that
+  copy becomes the value. A result that can only go to the clipboard makes
+  the value its text (later ones are joined with a space), so ⌘V pastes what
+  the notice refers to. Jot's own pasted texts never become the value.
+- After each ⌘V nothing touches the clipboard for 1 second
+  (`clipboardSettleDelay`), the gap both before the next item and before the
+  clipboard goes back. Apps read the clipboard when they handle ⌘V, and some
+  do it late; touching it sooner would paste the wrong text. The burst ends,
+  and the value goes back, as soon as no item is ready when the last paste
+  has settled. A slow transcription starts a new burst with a fresh snapshot
+  rather than leaving Jot's text on the clipboard while it runs.
+- Jot's own ⌘V and Return are tagged (`JotSyntheticEvent` in
+  `Sources/GlobalShortcutBackend.swift`, through the event's
+  `eventSourceUserData`), and Jot's event tap ignores tagged events. With
+  Right Option or Control as the dictation key, an untagged ⌘V (Command flag
+  only) read as "the key was let go" and ended the next dictation's hold.
+
+"Paste last dictation" (UserDefaults `copy_again_shortcut`) goes through the
+same line and the same checks.
+
+## History and retention
+
+History is a Core Data store, `PipelineHistory.sqlite`, in
+`~/Library/Application Support/Jot/`, with audio files in an `audio` folder
+beside it. Each row keeps the raw transcript (what Whisper heard) and the
+cleaned text (what was typed), the app, the timing line and the audio file
+name.
+
+**The entity's attribute list is frozen.** The model is built in code
+(`PipelineHistoryStore.makeModel()`), and stores written by older builds carry
+every column it lists, including columns that nothing writes any more.
+Changing the list needs a migration. Values with no column of their own live
+in existing ones: the status in `postProcessingStatus`, timings in
+`debugStatus`, the target app in `contextAppName` and
+`contextBundleIdentifier`. `PipelineHistoryRow` is the one mapping between an
+item and the columns.
+
+Retention (`Sources/HistoryRetention.swift`, UserDefaults `history_retention`):
+1 day, 7 days (the default), 30 days or forever, applied at launch, every hour
+and when changed. Rows older than the window are deleted with their audio,
+and any stray audio file older than the window goes too. **Retention is what
+removes rows.** History used to be capped silently at 20 rows, although
+Settings promises days and Home's week figures are computed from it. Now the
+only other limit is a safety bound of 5,000 rows (`maxPipelineHistoryCount`
+in `AppState`), far above what a week of dictation makes.
+
+What the old cap really protected was disk space: a recording takes about
+32 KB a second. So recordings are kept separately from rows
+(`HistoryAudioPolicy` in `Sources/HistoryRetention.swift`): only the newest
+20 rows keep theirs, plus any row that can still be retried, because Retry
+needs the audio. Every other row forgets its recording
+(`PipelineHistoryStore.releaseAudio`) and the file is deleted, after every
+write, after a Retry and at launch. To keep the main thread quick with
+thousands of rows, rows that still name a recording are fetched on their own
+(`loadHistoryWithAudio`), the in-memory list is updated in place rather than
+reloaded after each write, and the window's adapter maps only new or changed
+rows.
+
+"Delete All History" also bumps a generation number, so a dictation still
+transcribing at that moment is pasted but not written.
+
+A row with no text ("Nothing heard" or a failure) is shown, with Retry, only
+when its recording is at least 3 seconds long. Retrying a "Nothing heard" row
+decodes it with the VAD off (the stock-phrase filter still runs), then runs
+everything after Whisper as a dictation would (Polish and the texting style
+included), updates the row and pastes nothing.
+
+A cancel of at least 1 second keeps its audio for 5 seconds and offers Undo
+(`CancelledDictationUndo` in `Sources/Transcription/CancelledDictation.swift`);
+every other way out deletes the file, and nothing reaches history. One Esc can
+stop several dictations at once (a recording and others still transcribing),
+so the offer holds every recording that Esc cancelled, and Undo puts them all
+back in line in their original order. The offer running out, the card being
+closed, or a new recording starting deletes all of them.
+
+## Shortcuts
+
+Keys are read by an active `CGEvent` tap, which can drop events and needs only
+the Accessibility permission that pasting already requires. `ShortcutMatcher`
+is pure and is driven directly by `Tests/ShortcutCoreTests.swift`.
+
+### The session state machine
+
+`DictationShortcutSessionController`
+(`Sources/ShortcutCore/DictationShortcutSessionController.swift`) has two
+modes, hold and hands-free (called toggle in the code).
+
+- **Hold**: the dictation key goes down, recording starts; it comes up,
+  recording stops and is transcribed.
+- **Hands-free** is entered three ways: the hands-free shortcut, Space while
+  the dictation key is held (the latch), or a click on the pill. It ends with
+  the hands-free shortcut, the pill's stop button, or a fresh press of the
+  dictation key on its own.
+
+The controller tracks whether each shortcut is physically held, even with no
+session. A press of the dictation key ends hands-free only once both shortcuts
+have been let go since hands-free began (`holdStopArmed`). Without this,
+letting go of a chord such as fn + Command, where fn is briefly "held alone",
+would end the dictation by accident. For the same reason, after a session ends
+with a shortcut key still held, nothing new starts until every shortcut key
+has been let go (`awaitingRelease`): the rest of a finishing chord must not
+start the next dictation.
+
+The controller's state moves on inside the event tap's callback, so the very
+next key event already sees it; only the side effects wait for the next
+run-loop turn. Otherwise fn followed at once by Space would not find the hold
+session, and that Space would reach the app.
+
+**Sessions are numbered** (`DictationShortcutSessionController.session`,
+`isCurrent`, `reset(ifSession:)`). Every deferred step names the session it
+belongs to: a start is skipped if that session has already ended, a stop or a
+switch to hands-free applies only to that session's recording
+(`AppState.recordingSession`), and a reset from deferred work never touches a
+newer session. Without the numbers, letting go of fn and pressing it again
+within one run-loop turn could start a second recording that belonged to no
+session, and the microphone stayed open after the key was released.
+
+**Esc** depends on what is happening, read from the session controller at the
+moment of the key press:
+
+- while the dictation key is held, Esc is not Jot's and cancels nothing;
+- during a hands-free recording it cancels that recording only, and
+  dictations still transcribing are delivered;
+- with nothing recording, it cancels every dictation still transcribing.
+
+Either way one Undo offer covers everything that Esc stopped (see "History
+and retention").
+
+### The Space latch
+
+When the dictation key is held during a hold dictation, a Space key-down (not
+a repeat) emits `latchActivated` and is consumed, along with its repeats and
+its key-up. The document never sees that Space, and a web page does not
+scroll. Any other Space passes through untouched, and a shortcut that itself
+uses Space never latches.
+
+### Tap versus hold
+
+Recording starts on key down, not after a delay, so the first syllable is not
+lost. The cost is that a quick tap also starts a recording. On release,
+`HoldTap.isTap` (`Sources/ShortcutCore/HoldTapHint.swift`) treats a press
+shorter than 0.3 s that was not part of a chord as a tap: the recording is
+dropped silently, with no history row and no error. Now and then the pill
+shows "Hold {key} and think out loud, then let go." (`HoldHintPolicy`: at most
+twice a day, at least a minute apart, and never again after 50 dictations
+have been typed).
+
+## The floating pill
+
+The pill lives in `Sources/FlowPill/`. `RecordingOverlayManager`
+(`Sources/RecordingOverlay.swift`) is the only API the rest of the app uses.
+
+- `FlowPillCore.swift`: pure geometry and maths (sizes, placement, hit areas,
+  level smoothing). Compiled into the tests.
+- `FlowPillModel.swift`: observable state with no reference to `AppState`, so
+  the views can be rendered off screen and driven by the preview tool.
+- `FlowPillViews.swift`: the SwiftUI views (clear Liquid Glass capsule, Figtree).
+  Its colours come from `FlowPillPalette`, which reads the current accent
+  (`Sources/Accent/`).
+- `FlowPillController.swift`: the borderless, non-activating `NSPanel`.
+
+States (`FlowPillState`): resting, ready (hover), warming up (model loading),
+unavailable (model failed), initializing, listening, hands-free (with cancel
+and stop buttons), processing, error, plus notice cards (Undo after a cancel)
+and hints. Reduce Motion turns every spring into a short fade; Reduce
+Transparency swaps the glass for a solid capsule.
+
+**Always dark.** The panel's appearance is dark and the root view's colour
+scheme is dark, whatever the system, Jot's Appearance setting or the app
+behind. The glass is `Glass.clear` on a 60% warm-black base
+(`FlowPillPalette.glassBase`), not `Glass.regular`: regular glass picks a
+light or dark look from whatever it samples behind it and flips between them
+on its own, so over a bright window, or with a backdrop left stale after a
+switch between full-screen Spaces, the pill turned white. Clear glass on the
+base reads the same over anything.
+
+**Shape changes stay centred.** Each kind of content (the bars, hands-free,
+check, error mark, warming slot, unavailable mark) is a layer that is always
+in the view tree, shown or folded away by a modifier, never inserted or
+removed. SwiftUI does not move a view that is arriving or leaving with its
+container's size animation; it pins it to a corner of the frame that is
+changing, so swapped content slid toward the bottom right as the capsule
+closed (and in from there as it opened). Keep it that way: no `.id` swaps or
+`if` branches for the pill's content.
+
+**Six spots and dragging.** The pill lives in one of six spots (top or bottom;
+left, centre or right), UserDefaults `pill_position`, `FlowPillPosition` in
+`FlowPillCore.swift`; Settings > Look's small screen mirrors it as
+`JotPillPosition`. The window sits flush with that edge of the work area (so
+the Dock, menu bar and notch are respected) and the pill sits in a fixed
+column (`columnWidth`, the widest pill) at the window's edge, `pillInset` from
+the work area; tooltips and cards grow toward the middle of the screen (down
+from the top, up from the bottom) and line up with the column. Pressing the
+idle pill and moving it 4 pt (`dragThreshold`) drags the window instead of
+clicking; on release the controller picks the nearest spot on the display
+under the pill (`nearestPosition`), saves it, swaps the layout with the pill
+held in place (`windowFrame(keeping:)`) and springs the window to the spot.
+The right-click menu has "Reset to bottom centre". A change in Settings
+applies within the 0.4 s placement poll.
+
+**The panel must never steal focus or clicks.** It is non-activating, so
+clicking it never takes focus from the app being dictated into. It ignores
+mouse events everywhere except its own hot area. That raises a problem: a
+window that ignores the mouse receives no hover or tracking events, so it
+cannot tell when the pointer arrives. The controller therefore polls the
+pointer, about 30 times a second while it is within 160 pt of the pill or a
+notice card and 10 times a second elsewhere (`hoverPollInterval`), so an idle
+Jot is not woken 30 times a second for a pointer that is nowhere near; it
+switches click-through off only while the pointer is over the pill or a notice
+card, and drives hover from the same poll. The hands-free buttons' tooltips come from that poll too
+(`FlowPillGeometry.handsFreeButton(at:window:position:)`), not from SwiftUI's
+`onHover`, which does not fire reliably in this panel. The views draw the
+buttons from the same constants the hit test uses, so they cannot drift
+apart. A second, slower timer (every 0.4 s) moves the pill to the display
+under the pointer, at the same spot. Whether the Dock is showing on that
+display is asked of the Dock's own windows by number; they are found by
+listing every window only every 10 s, because listing them all on each
+placement was most of what an idle Jot did.
+
+## The main window
+
+The main window and the setup flow are SwiftUI in `JotUI/`, written only
+against the protocols in `JotUI/Model/JotProtocols.swift`. The app conforms to
+them in `Sources/JotBridge/JotAdapters.swift`; the pure mappings behind the
+adapters are in `Sources/JotBridge/JotBridgeCore.swift` and are tested.
+`JotUI/Mock/` and `JotUI/Preview/` are not compiled into the app; they let the
+window build on its own with sample data (`JotUI/build-preview.sh --run`).
+
+Pages (`JotSection`): Home, Dictionary and Writing. Writing
+(`JotUI/Main/JotWritingView.swift`) is everything about how text comes out:
+Polish and its model, "Use what's on screen", the texting style, and the
+Style for each kind of app with a sentence written by the real rules, in the
+same groups and rows as Settings. The sidebar's Settings row, ⌘, the menu
+bar's "Settings…" and "Customize…" and the pill's menu open Settings
+(below), bringing the main window forward first (opening it if it was
+closed). On first launch (UserDefaults `hasCompletedSetup` false) the setup
+window opens instead.
+
+**Settings** (`JotUI/Settings/`, `JotSettingsModal`) is a modal over the main
+window, not a window of its own: a card with a sidebar of four sections
+(`JotSettingsSection`) and one page, the version and a Credits popover small
+at the bottom of the sidebar, and a × in its corner. The window behind it is
+blurred and dimmed and takes no clicks, keys or shortcuts; Esc, the × or a
+click outside the card closes it. It fades in with a slight scale in about
+0.2 s (a plain fade under Reduce Motion). The card is 820 by 560 when the
+window has room; while it is up the window keeps at least 840 by 600, and a
+smaller window grows to fit the card (and goes back when Settings closes, if
+it was not moved meanwhile). The card is built the first time Settings opens
+and then kept, its pages too (see "Pages are kept"). The state is
+`JotMainState.settingsSection` and `showsSettings`. General: the dictation
+key, the hands-free shortcut (UserDefaults `toggle_shortcut`), Paste last
+dictation, sounds, open at login. Look:
+a small screen that shows the accent, the appearance and the pill's spot at
+once (click a spot to move the pill), then the accent and Light, Dark or
+System. Microphone: the input and a test (below). Privacy & data: one plain
+summary of what stays on the Mac, history length, Delete all history, Forget
+my texting style, and updates ("Check Now"; the switch under Advanced). Every
+setting is one `JotSettingsRow` (a title, at most one short line, the
+control) in a `JotSettingsGroup` card (`JotSettingsComponents.swift`);
+rarely used rows go behind `JotSettingsAdvanced`.
+
+**Setup** (`JotUI/Setup/`) is six steps: Welcome, Microphone, Accessibility
+(which says it lets Jot type into other apps and read the text around the
+cursor), Try it, Make it yours, Done. Make it yours offers the features that
+are not needed to dictate, each optional and in one card: learn the texting
+style (the same Full Disk Access flow), "Use what's on screen" (on), Polish's
+model when it is not on the Mac yet (with its size), and a one-line tip that
+the pill can be dragged. Continue is always there; Done keeps "Open at login".
+Every new feature that needs the user's say gets a row here.
+
+**Opening Settings never touches the microphone.** Opening a Bluetooth
+headset's microphone, even only to meter it, switches the headset to call
+mode and cuts its music. So Settings has no live meter: Microphone's Test
+opens the microphone for five seconds (or until Stop) and says afterwards
+whether Jot heard anything; leaving the page, closing Settings, or closing
+or covering the window stops it at once. Setup opens it only on its microphone step, where
+the bars are the point; its "Try it" step shows the recorder's own level
+while a dictation records and never meters otherwise.
+
+**Pages are kept.** In the main window and in Settings each page is built the
+first time it is opened and then kept (Settings keeps its pages while closed,
+and they see `jotPageShown == false` then); switching only changes which one shows
+(`JotKeptPages` in `JotUI/Components/JotNavigation.swift`, which also holds
+the shared sidebar row and its sliding lozenge). Rebuilding a page on every switch took 100 to 300 ms of
+main-thread time, and putting any view into the window or taking one out
+makes AppKit rebuild and relay out the toolbar as well (the toolbar is the
+same on every page for that reason: no page sets or removes its title). A
+page that is not shown is invisible, disabled (so out of the key-view loop)
+and hidden from VoiceOver, and sees `jotPageShown == false`. Anything that
+should run only while it can be seen (a microphone test, the texting-style
+access check, a shortcut being recorded, ⌘F) checks that, not only
+`onAppear`. Things that change dozens of times a second are drawn rather than
+laid out (the level meter's bars, the page entrance's rise), and the main
+window's hosting view does not size the window from its content; otherwise
+each change made SwiftUI measure the whole page again. Home reads history in
+one pass per update (it is kept newest first; nothing is sorted) and its
+History list is one flat lazy list of headings and rows.
+`JotUI/build-preview.sh --run --bench --state huge` measures switching,
+scrolling and pointer moves.
+
+### The design system
+
+Everything visual goes through `JotUI/Theme/JotTheme.swift`. Change a token,
+not a view.
+
+- **One accent colour, three roles.** `JotColor.fill` for filled shapes that
+  carry white content (switches, the primary button, lit meter segments).
+  `JotColor.ink` for accent glyphs and text (the selected sidebar icon,
+  links). Tints of the ink colour at fixed opacities for washes
+  (`tintSelection`, `tintHighlight`, `tintFocus`, `tintBar`). The brighter
+  `vivid` is for artwork only, never for controls; `keySkirt` tints keycaps.
+  Everything else is a warm neutral. Nothing picks its own shade. Every
+  colour has light and dark values, and the accent and text colours have
+  increased-contrast values. The accent is the user's (below).
+- **One type scale.** `JotTextSize`: 34, 30, 22, 17, 15, 13, 12 and 11 points,
+  used only through `JotFont.make(_:_:)`, in the bundled Figtree typeface. The
+  large keycap legend is the one exception, because it is artwork.
+- **One set of metrics.** `JotMetric`: card radius 24, card padding 26 by 22,
+  a fixed 208 pt sidebar.
+- **One page container.** Every section is built from `JotPage`
+  (`JotUI/Main/JotPage.swift`): one scroll view, one header, one column. That
+  is what keeps the title at exactly the same place on every page and in every
+  data state, and the sidebar from shifting sideways. A new section should use
+  it too.
+
+Native controls are preferred to custom ones. Motion uses a few shared springs
+(`JotMotion`); Reduce Motion replaces them with a short fade.
+
+### Accent colour and appearance
+
+Two controls. The main window's toolbar has one Appearance button at the top
+right (`JotAppearanceMenu` in `JotUI/Main/JotMainView.swift`): its icon shows
+the current setting (sun, moon, display) and its menu lists Light, Dark and
+System with a check on the current one. Settings > Look has the same choice
+(Light, Dark, System) and the accent (eight presets and a custom colour
+from the system colour picker). Both apply at once, without a restart. The setup window has no
+toolbar and no button; it follows the setting.
+
+**One source of truth.** An accent is one base colour. `JotAccentPalette`
+(`Sources/Accent/JotAccent.swift`, pure maths, compiled into the tests)
+derives every role from it in `derive(from:)`: the window's `fill`, `ink`,
+the four tints, `vivid` and `keySkirt`, their increased-contrast values, and
+the pill's lit, deep, rim, glow and action-button shades. Hand-writing a
+palette per accent would let them drift; deriving them lets one set of rules
+hold for any colour, including ones nobody tested by eye.
+
+The rule: keep the hue, move only lightness (in OKLCH, reducing chroma only
+where sRGB runs out) and only as far as each role needs.
+
+- `fill` is darkened until white text on it reaches 4.5:1 (7:1 under
+  Increase Contrast); in dark mode it is the lightest such shade. Labels on
+  the fill are always white: one label colour for every accent, no view
+  changes. A light colour such as yellow therefore becomes a deeper gold on
+  buttons; it stays itself in `vivid` and in dark-mode ink.
+- `ink` is darkened (light mode) or lightened (dark mode) until it reaches
+  4.5:1 on every surface it sits on: card, page surface, setup surface, the
+  raised segment thumb, and the selection wash (7:1 under Increase
+  Contrast). A colour that already passes is used unchanged.
+- The tints are `ink` at Lagoon's opacities; the chart bar's opacity is
+  raised if needed so bars keep 3:1 on the card and setup surface.
+- `vivid`, `keySkirt` and the pill's shades are fixed lightness steps from the
+  base, as Lagoon's are. The pill's action button is built from `fill`,
+  because it carries white text.
+- The hero illustrations are bitmaps drawn in Lagoon; for another accent they
+  are hue-rotated to it and their saturation scaled (`JotAccentArt`), so
+  Graphite gives grey art. Lagoon draws them untouched.
+
+**Lagoon keeps its table.** The default is not derived: `JotAccentPalette.lagoon`
+holds the hand-tuned values the app shipped with, so existing users see no
+change and the pill's Lagoon snapshots are identical to before. It is held
+to its own tested values rather than to every derived rule: white on Lagoon's
+fill is 3.2:1 (light) and 3.0:1 (dark), enough for the bold button labels as
+large text but short of 4.5:1. Every other accent meets all the rules above;
+`Tests/AccentPaletteTests.swift` checks the presets and a sweep of a few
+hundred arbitrary colours.
+
+**Live everywhere.** `JotAccentStore.shared` holds the current choice and
+palette and is `@Observable`. `JotColor` and `FlowPillPalette` read it while
+a view draws, so the window, setup and pill redraw the moment it changes.
+Only the settings adapter (and the preview's mock) sets it.
+
+**Storage.** UserDefaults `accent_color`: a preset name (`lagoon`, `blue`,
+`indigo`, `rose`, `coral`, `amber`, `green`, `graphite`) or `#RRGGBB`.
+Missing or unreadable means Lagoon. UserDefaults `window_appearance`:
+`system`, `light` or `dark`; missing or unreadable means System. Both are
+read and written by `JotSettingsAdapter` through `SettingsStoring`
+(`accentColor`, `windowAppearance`); the adapter is made at launch so the
+pill never draws a stale colour.
+
+**What Appearance affects.** Only Jot's own windows: the main window and the
+setup, and what they show (alerts, sheets, menus). It sets each window's
+`appearance` (`JotWindowAppearanceBinding` in `JotUI/Windows/JotWindows.swift`),
+never `NSApp.appearance`. The pill does not follow it: it is always dark
+(above). A forced Light or Dark keeps Increase Contrast.
+
+**What the accent does not change.** The app icon, the menu bar icons and the
+DMG keep the brand's own colours (the icon's ink stroke and aqua dot on cream;
+the DMG's Lagoon chevron): they are the brand, drawn by `Branding/`, not the
+user's theme. The colour panel itself, menus and system alerts use the system's
+accent.
+
+### Home's figures
+
+Home's week card counts words, speaking speed and time saved over the last
+seven days, from history (`JotUI/Model/JotInsights.swift`). Speed divides
+words by the time actually spent speaking, not by the recording's length,
+because a hands-free dictation left open in silence used to read as a few
+words a minute. `SpeechTime.voicedSeconds`
+(`Sources/Transcription/SpeechTime.swift`) measures it: 30 ms frames, a frame
+is voiced when it is 15 dB above the recording's own quiet level (with that
+threshold kept between -50 and -35 dBFS), and gaps under 0.35 s between voiced
+frames count as speaking. It is stored in the timing line as "speech X.XX s".
+Older rows, and a speech time of about zero, fall back to the recording
+length. Any entry whose rate falls outside 40 to 400 words a minute
+(`JotInsights.plausibleWPM`) counts toward words but not toward speed or time
+saved, so one odd recording cannot distort the figures.
+
+### The level meter
+
+Settings' microphone test and setup's microphone step share one input-level adapter,
+`JotInputLevelAdapter`. It and the recorder both want the microphone, and two
+captures on one device fight. The rule is in `JotLevelMeterPlan`: the meter
+runs only when it is on screen, the microphone is allowed, and the recorder is
+not busy. "Busy" includes a short claim just before a recording starts and
+just after it ends, so the meter has let go of the device before the recorder
+opens it. While a dictation records, the meter shows the recorder's own
+level.
+
+Events never start or stop the meter directly. Each one (meter shown or
+hidden, permission, recording, device change) calls `reconcile()`, which
+compares what is wanted with what is running and acts on the difference. If
+the meter is wanted but cannot run yet, a short timer calls `reconcile()`
+until it can. Route any new trigger through `reconcile()` too.
+
+The engine starts and stops on its own serial queue: opening the input takes
+100 to 200 ms, which froze the window each time a meter started. A start on
+its way counts as running and can be called off. Before a recording, the stop
+waits on that queue, so the meter has let go of the device (including a start
+that was still on its way) before the recorder opens it.
+
+## Signing, and why permissions survive rebuilds
+
+macOS records a Microphone or Accessibility grant against the app's code
+signature, not its path. The Makefile signs ad hoc by default
+(`CODESIGN_IDENTITY ?= -`). An ad-hoc signature is a hash of the binary, so
+every rebuild looks like a new app: the grant in System Settings may still
+show as on but no longer applies, so the dictation key does nothing and text
+cannot be pasted. Switch Jot off and on again under Privacy & Security, or
+build with a stable identity:
+
+```bash
+make CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"
+```
+
+A certificate-based signature identifies the app by bundle ID and certificate,
+which stay the same across builds, so grants carry over. The same reasoning is
+why the bundle ID (`BUNDLE_ID` in the `Makefile`) must not change casually: settings, the Application Support folder and permission
+grants all follow it.
+
+All builds use the hardened runtime and `Jot.entitlements`, which grants
+only audio input. Releases are signed with a Developer ID and notarized; see
+`DISTRIBUTING.md`.
+
+## Privacy invariants
+
+These hold for every build. Each can be checked.
+
+| Invariant | How to check |
+|---|---|
+| No networking code in the app | `make verify-privacy` (`Tools/verify-privacy.sh`): the app's executable imports no `URLSession`, `NSURLConnection`, CFNetwork HTTP or socket calls, Network.framework, BSD sockets or name lookups, and links no CFNetwork, Network or WebKit. `rg 'URLSession\|NWConnection\|import Network' Sources JotUI` finds nothing. The app opens two URLs in the browser, only when clicked: the credit link and the releases page. |
+| The update helper is the one exception, and holds nothing else | The same check: `Contents/Helpers/JotUpdater` links only Foundation, CoreFoundation, CFNetwork, Security, libSystem and the Swift runtime, and imports no audio capture, Accessibility, clipboard, Core Data or event code. It has two jobs, each with its own host list: updates talk only to the hosts in `UpdaterHosts`, and `fetch-model` (Polish's model, downloaded only when the user clicks Download) only to the hosts in `PolishModelHosts` (see "Updates"). No other executable code is in the bundle. |
+| The app names no model host | The same check: `strings` on the app's executable finds no `huggingface`, `hf.co` or `xethub`. The model's URLs and hosts are in `Updater/Core/PolishModelSources.swift`, which only the helper compiles; the app compiles the catalog (names, sizes, SHA-256) and the status file's type, which hold none. |
+| No libraries outside the system | `otool -L build/Jot.app/Contents/MacOS/Jot` lists only `/System/Library/` and `/usr/lib/` (`Tools/package.sh` fails a release otherwise). |
+| Only audio input is entitled | `codesign -d --entitlements - build/Jot.app` shows `com.apple.security.device.audio-input` and nothing else. |
+| Only two permissions asked for | `Info.plist` has exactly two usage strings, `NSMicrophoneUsageDescription` and `NSAccessibilityUsageDescription`. There is no Screen Recording code: `rg 'ScreenCaptureKit\|CGPreflightScreenCaptureAccess' Sources JotUI` finds nothing. Full Disk Access is never asked for; the user may grant it for "Your texting style" only, and Jot then reads only `~/Library/Messages/chat.db`, only sent rows, only after a click (`rg 'Library/Messages' Sources` finds `MessagesDatabase` alone). |
+| What is read from the target app | Its name and bundle identifier (`NSWorkspace.shared.frontmostApplication`, no permission). With "Use what's on screen" on (the default; UserDefaults `use_screen_context`), also the focused window's title and text and the focused field's text near the cursor and selection, through Accessibility only, when recording starts, within 80 ms, all in `Sources/ScreenContext/` (`rg 'AXUIElement' Sources` finds nothing else). Never Jot's own windows, password managers (`ScreenContextPolicy.deniedBundleIdentifiers`) or a secure field (nothing at all when one is focused). It lives in memory for one dictation: no history column, log line or event carries it (logs and acceptance events give its size and time only). |
+| No dictated text in logs | Log lines carry timings, states and device names, never dictated text: `rg 'os_log' Sources`. |
+| Data stays in the user folder | History, audio and settings live under `~/Library/Application Support/Jot/` and the app's preferences. While recording, an `is-recording` file holding the start time exists in that folder, so other local tools can tell dictation is in progress (`AppState.recordingStateFlagURL()`). The texting style is `Style/style.json` in that folder (0700/0600), deleted with the folder by "Forget my style". |
+
+The only part of the build that uses the network is `make setup`
+(`Tools/bootstrap.sh`), which clones whisper.cpp at a pinned commit and
+downloads the two model files, each checked against a SHA-256.
+
+## Updates
+
+Releases update installed copies by themselves, without any networking
+code in the app. A separate program, `JotUpdater` (`Updater/`), ships inside
+the bundle at `Contents/Helpers/JotUpdater`, signed with the same identity
+and the hardened runtime as nested code. It does all the work that needs the
+network. Keeping it apart keeps the process that holds the Microphone and
+Accessibility permissions and the history free of networking, and keeps
+the one process that downloads code free of capture, Accessibility,
+clipboard and history code; `make verify-privacy` checks both.
+
+**Source.** GitHub Releases of the repository the build came from.
+`Tools/release.sh` stamps `owner/name` into `Info.plist` as
+`JotUpdateRepository`. Ordinary `make` builds have no such key: the helper
+does nothing, and Settings shows no Updates row. The helper sends
+`GET https://api.github.com/repos/<owner>/<name>/releases/latest`, then
+downloads assets from `https://github.com/<owner>/<name>/releases/download/<tag>/<name>`,
+built from checked parts (never the API's URLs). Redirects are followed only
+to the hosts in `UpdaterHosts`: `api.github.com`, `github.com`,
+`release-assets.githubusercontent.com` and `objects.githubusercontent.com`,
+matched exactly. Each request uses a fresh ephemeral session: no cookies,
+cache or credentials, `User-Agent: Jot-Updater/<version>`, and
+`Accept-Language` pinned to `en` so the user's language is not sent. Every
+download has a size limit enforced while it arrives, and timeouts. Every
+string read from the network is checked (versions, names, hashes, sizes);
+downloaded strings never reach a shell, and tools run with argument arrays.
+
+**Release files.** Each release publishes, besides the disk image for new
+users: `Jot-<v>.update.zip`, the notarized, stapled app without its model
+files (about 4 MB); `Jot-<v>.full.zip`, the whole app (about 800 MB); and
+`Jot-<v>.update.json`: version, minimum macOS, the size and SHA-256 of both
+zips, and the name, size and SHA-256 of each model file. When the installed
+app's model files match, the helper downloads the small zip, unpacks it and
+clones the models from the installed app (APFS clones take no space).
+Otherwise it downloads the full zip. It never downloads or mounts a disk
+image: mounting a downloaded image would expose the system's file system
+code to whatever it holds before any signature could be checked.
+
+**`JotUpdater check`** stages a verified update under
+`~/Library/Application Support/Jot/Updates/staged/` and writes
+`Updates/status.json`; it never touches the installed app. Before unpacking,
+it checks the zip's size and SHA-256 and its entry list (one top-level
+`Jot.app`, no absolute or `..` paths, no symbolic links), and `ditto`
+unpacks it without resource forks, extended attributes, quarantine or ACLs.
+If the app is somewhere it cannot replace (run from a temporary
+translocated copy, a read-only disk, a folder the user cannot write), it
+downloads nothing and reports `needs-manual-update`.
+
+**Checks before anything is installed**, all of which must pass
+(`UpdaterDecision`, unit-tested as a table):
+
+1. The update's bundle identifier is the installed app's.
+2. Its signature is valid: strict, deep (nested code), every architecture,
+   no symbolic links leaving the bundle.
+3. It satisfies the installed app's designated requirement: same
+   identifier, same team. macOS ties the Microphone and Accessibility grants
+   to that requirement, so they carry over, and nobody else's build can be
+   installed.
+4. The installed app itself is signed with a Developer ID. Development and
+   ad-hoc builds never check: "Updates are off for development builds."
+5. Gatekeeper accepts the update as notarized (`spctl`; the stapled ticket
+   answers without the network).
+6. The version in the update's own signed `Info.plist` is the release's and
+   is newer than the installed one, so an old build cannot be replayed as a
+   new release.
+
+The signature seals every file, the model files too, so it also covers the
+models cloned in from the installed copy.
+
+**`JotUpdater install --pid <app>`** runs detached (`POSIX_SPAWN_SETSID`), so
+it outlives the app. It waits for the app to quit, moves the staged app next
+to the installed one (same volume), verifies that copy again (the staged one
+sat in the user's folder), then swaps the two with a single
+`renamex_np(RENAME_SWAP)`, so the install path always holds a whole app. It
+opens the new version and waits up to 20 seconds for the `Updates/launched`
+marker, which the app writes with its version early in
+`applicationDidFinishLaunching`. If the marker does not appear, it stops the
+new version, swaps the old one back and opens it, and remembers the failed
+version (`failedVersion`), which is not staged again until a newer release
+appears. On every other failure after the app quit, it opens the old app
+again. The backup is removed after the new version's first launch; a `check`
+cleans up after an install that was interrupted.
+
+**The app's side** (`Sources/Updates/`) only starts the helper and reads its
+status file. With "Keep Jot up to date" on (`automatic_updates`, default
+on), it runs `check` as a child process 20 seconds after launch and every 24
+hours. It installs only at a quiet moment: at launch, before anything else
+starts, or on "Restart to Update" (Settings and the menu bar menu), which
+waits until no dictation is recording, transcribing or being delivered
+(`AppState.isBusy`). An install started at launch is not retried
+automatically for 15 minutes, so a failing one cannot quit the app at every
+launch. Settings shows one sentence, always true: "Jot is up to date.",
+"Version X is ready. Restart to update.", "Updates are off for development
+builds.", "Couldn't check for updates.", "Jot can't update itself here.
+Download the new version from the releases page." (its button opens the page
+in the browser through `NSWorkspace`), or after a rollback "Version X didn't
+start, so Jot stayed on Y."
+
+**Polish's model (`JotUpdater fetch-model <name>`).** The helper's second
+job: downloading the language model Polish runs on the Mac, only when the
+user clicks Download. It works in every build (it needs no update source and
+no Developer ID signature). The catalog (`Updater/Core/PolishModelCatalog.swift`,
+compiled into the app too) names each model's files with their sizes and
+SHA-256: `gemma-4-e4b` (the "On" setting, about 4.7 GB) and `gemma-4-12b`
+("Max", about 7.5 GB, for Macs with 32 GB of memory), both Gemma 4 in ggml-org's
+4-bit GGUF builds, Apache-2.0, each with its multi-token-prediction draft
+file. The files come from Hugging Face at a pinned commit,
+`https://huggingface.co/<repository>/resolve/<revision>/<file>`
+(`PolishModelSources`, helper only). Redirects are followed only to the hosts
+in `PolishModelHosts`, matched exactly, HTTPS only: `huggingface.co` (serves
+`/resolve/` and answers with a 302), `us.aws.cdn.hf.co` (where those 302s
+point today, its `/xet-bridge-us/` storage), `cas-bridge.xethub.hf.co` (the
+Xet storage bridge behind that CDN), and `cdn-lfs.hf.co`,
+`cdn-lfs-us-1.hf.co` and `cdn-lfs-eu-1.hf.co` (Hugging Face's LFS CDN for
+other regions and files not yet on Xet). This list and the release list do
+not overlap: release downloads stay GitHub-only and model downloads Hugging
+Face-only. Requests are made as for updates (fresh ephemeral session, the
+same two headers) plus `Range` to resume.
+
+Files go to `~/Library/Application Support/Jot/Models/<name>/<file>`. One
+fetch runs at a time (`Models/.lock`). Before anything is downloaded, the
+volume's free space for important use must cover the bytes still to
+download plus 2 GB, or the fetch stops with `not-enough-space`. Each file
+arrives as `<file>.part`; a `.part` left by an interrupted fetch is resumed
+with `Range: bytes=<size>-` (the answer must be 206 with exactly that
+`Content-Range`; a 200 restarts the file). No more than the file's size is
+ever accepted. A finished file must have its catalogued size and SHA-256
+(hashed in pieces, never read whole) before it is renamed into place; a
+wrong one is deleted. A file already in place at its size is kept, so the
+app can treat "every file present at its size" as installed
+(`PolishModel.isInstalled`). Progress goes to `Models/status.json`
+(`PolishModelStatus`, written through a temporary file and a rename, about
+twice a second): `model`, `state` (`downloading`, `verifying`, `ready`,
+`failed`, `cancelled`), `bytesDone` and `bytesTotal` for the whole model,
+`reason` when failed (`network`, `not-enough-space`, `checksum`, `server`,
+`unknown-model`), `bytesNeeded` for `not-enough-space`, and `updatedAt`. A
+second fetch while one runs exits 1 (`busy`) without touching the file. The
+app cancels by sending SIGTERM: the helper records `cancelled`, keeps the
+`.part` for a later resume and exits 0.
+
+**Testing.** `make updater-test` builds a testing variant of the helper
+(`-D JOT_UPDATER_TESTING`: a server on 127.0.0.1 only, a private Updates
+folder, any Apple signature in place of Developer ID, no notarization check;
+the designated-requirement check still applies) and stand-in apps whose
+executable is a stub, signed with the Apple Development identity. It runs
+24 cases against `server.py` (Python's `http.server`): staging and installing,
+the full zip for a changed model, tampered and re-signed updates, another
+identity, ad hoc, another bundle identifier, a replayed old build, a
+forbidden redirect, an unwritable folder, a rollback, and an audit of every
+request's headers. Another 13 cover `fetch-model` with small stand-in files
+from a testing catalog: usage errors, an unknown model, too little space, a
+dropped connection and its resume by range, a server that ignores the range,
+a checksum mismatch, a busy lock, SIGTERM and the resume after it, a
+forbidden redirect, and a request audit. It never contacts GitHub or Hugging
+Face, never builds or launches the
+real app and never touches `/Applications` or the real Updates or Models
+folder. The release helper contains none of the testing code (`strings`
+finds neither the override nor `127.0.0.1`).
+
+## Tests and tools
+
+`make test` builds a dependency-free runner (`Tests/TestMain.swift`) into
+`build/JotTests`. It compiles only the production files listed in
+`TEST_PRODUCTION_SOURCES` in the `Makefile`, which must not import `CWhisper`,
+so keep testable logic in such files, apart from AppKit and whisper.cpp
+calls. `make transcribe-test FILE=...` runs the engine and rules on audio
+files; `make pill-snapshots` and `make pill-preview` show the pill's states.
+`PILL_PREVIEW_SCRIPT=<dir>` on the preview app's executable runs the real
+panel through shape changes (and a drag with `PILL_PREVIEW_DRAG=1`) with no
+input and writes frames of its own window only (flags in
+`Tools/PillPreview/PillPreviewMain.swift`).
+`make polish-eval INPUT=file.jsonl` runs the real Polish code (rules, the
+model, the projection and the guard) over lines of `{"raw", "target",
+"app"}` and prints the scores in "Polish" (`--context` per profile,
+`LATENCY=file` for timings); the repository holds no dictations, so the
+file is yours. `make verify-engines` checks the single ggml.
+
+`make acceptance` is an end-to-end check of the real app (43 scenarios, about
+six minutes; `ONLY=name,name` runs a few). `make acceptance-app` builds
+`build/acceptance/Jot.app`: the normal sources compiled with
+`-D JOT_ACCEPTANCE`, the same bundle ID, signed with the first Apple
+Development identity in the keychain. The extra code
+(`Sources/Acceptance/JotAcceptance.swift` and a few `#if JOT_ACCEPTANCE`
+hooks) writes an event log, replaces each finished recording with a prepared
+speech file, and answers commands through the same calls the window makes. A
+normal build contains none of it:
+`strings build/Jot.app/Contents/MacOS/Jot | grep -ci acceptance` prints 0. The runner (`Tools/Acceptance/`, a small app
+with its own paste-target window) makes its speech files with `say -o`, which
+writes a file and plays nothing, then drives the app with simulated key
+presses and clicks on the pill and checks the log; results go to
+`build/acceptance/results.json`. For the run it quits any running Jot, mutes
+the sound output, and sets the app's data folder and settings aside, then puts
+all of it back; the acceptance app is deleted at the end. It needs
+Accessibility for the terminal it is started from, because it posts key
+events. `make check` type-checks the acceptance variant and the runner too.
