@@ -32,7 +32,9 @@ account, no subscription and nothing uploaded. Jot is free and open source.
   calls for, in your words. A reply that is broken (empty, an answer
   instead of your text, far too long or short) is thrown away for the
   rule-cleaned text. The model (4.7 GB) is downloaded only when you click
-  Download. With Polish off, Jot works exactly as without it.
+  Download. With Polish off, Jot works exactly as without it. Don't like a
+  rewrite? Press ⌘Z, then the "Paste last dictation" shortcut within a
+  minute, and Jot types your own words, only rule-cleaned.
 - **Your texting style (optional).** Jot can learn, on your Mac, how you
   write in the messages you send (lower case or not, full stops, "rn" and
   "lmk", your emoji), so a dictated text sounds like you. Once learned, texts
@@ -50,6 +52,10 @@ account, no subscription and nothing uploaded. Jot is free and open source.
 - **Yours.** Pick an accent colour (Lagoon by default, seven presets or any
   colour) in Settings, and keep Jot's windows light, dark or with the system
   from the button at the top right of the window.
+- **Types like you would.** The text joins what is already in the field: a
+  space after "Thanks", lower case in the middle of a sentence, no space
+  before a full stop. Lists become real lists in Slack, Notion, Linear, Mail
+  and browser editors, and a terminal always gets a single line.
 - **Forgiving.** Cancel by mistake and you have a few seconds to undo it. A
   shortcut of your choice types the last dictation again.
 
@@ -64,8 +70,10 @@ no analytics and no networking code in the app.
 - **What's on screen (on by default).** When you start dictating, Jot reads
   the window you are typing into (the conversation or document, its title,
   what is already in the field) so names come out spelled as they are on
-  screen and Polish can match the conversation. It is used for that one
-  dictation and never written to history, logs or disk. Password fields,
+  screen and Polish can match the conversation. Right before it types, it
+  also reads the few characters on either side of the cursor, to join the
+  text to them. It is used for that one dictation and never written to
+  history, logs or disk. Password fields,
   password managers and the Keychain are never read. Turn it off on the
   Writing page.
 - **Your texting style (off until you ask).** "Learn my texting style" reads

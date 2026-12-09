@@ -83,6 +83,14 @@ private struct PreservedPasteboardSnapshot {
 /// A dictation's text on its way into the frontmost app.
 private struct TextDelivery {
     let text: String
+    /// The rule-cleaned text when Polish changed it, for "Get my words back"
+    /// (`UndoRecovery`); nil otherwise.
+    var ruleText: String? = nil
+    /// The app it goes to, for how it is shaped (`PreparedPaste`).
+    let bundleIdentifier: String?
+    /// Words whose capital stays when the text lands mid-sentence: the
+    /// Dictionary's and the names on screen (`PasteJoin`).
+    var keptWords: Set<String> = []
     let pressEnter: Bool
     /// The row to add the paste time to (nil for "paste last dictation").
     let historyEntry: PipelineHistoryItem?
@@ -129,7 +137,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let voiceMacrosStorageKey = "voice_macros"
     private let dictationAudioInterruptionEnabledStorageKey = "dictation_audio_interruption_enabled"
     private let pasteAfterShortcutReleaseDelay: TimeInterval = 0.03
-    private let pressEnterAfterPasteDelay: TimeInterval = 0.08
+    private let pressEnterAfterPasteDelay: TimeInterval = 0.2
     /// One wait for both: after Jot's ⌘V, before the clipboard is touched
     /// again (the next item of a burst, or putting the user's clipboard
     /// back). Apps read the clipboard when they handle the ⌘V, and some
@@ -260,6 +268,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var isTranscribing = false
     @Published var retryingItemIDs: Set<UUID> = []
     @Published var lastTranscript: String = ""
+    /// After ⌘Z takes back a polished paste, "Paste last dictation" types
+    /// the rule-cleaned text instead (main thread only).
+    private var undoRecovery = UndoRecovery()
     @Published var errorMessage: String?
     @Published var statusText: String = "Ready"
     @Published var hasAccessibility = false
@@ -1217,6 +1228,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         hotkeyManager.onEscapeKeyPressed = { [weak self] in
             self?.handleEscapeKeyPress() ?? false
         }
+        hotkeyManager.onUndoKeyPressed = { [weak self] in
+            self?.undoRecovery.undoPressed(at: ProcessInfo.processInfo.systemUptime,
+                                           frontmostProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        }
         hotkeyManager.holdSessionIsActive = { [weak self] in
             self?.shortcutSessionController.acceptsLatch ?? false
         }
@@ -1371,14 +1386,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// focused app. Reuses the dictation paste pipeline so
     /// preserveClipboard is honored and the synthetic Cmd+V waits for the
     /// trigger shortcut to be fully released.
+    /// Right after ⌘Z took back a polished paste, it types the rule-cleaned
+    /// text instead ("Get my words back", `UndoRecovery`).
     func copyLastTranscriptToPasteboard() {
         guard !lastTranscript.isEmpty else { return }
+        let text = undoRecovery.takeRuleText(at: ProcessInfo.processInfo.systemUptime) ?? lastTranscript
+        let frontmost = NSWorkspace.shared.frontmostApplication
         // Joins the same line as dictations, so it never overlaps a paste.
         nextPasteLastID &+= 1
         deliveryQueue.expect(nextPasteLastID)
         deliveryQueue.resolve(nextPasteLastID, .text(TextDelivery(
-            text: lastTranscript, pressEnter: false, historyEntry: nil,
-            targetProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            text: text, bundleIdentifier: frontmost?.bundleIdentifier,
+            keptWords: PasteNames.words(in: JotVocabulary.words(in: customVocabulary)),
+            pressEnter: false, historyEntry: nil, targetProcess: frontmost?.processIdentifier,
             timings: nil, microphoneDisconnected: false)))
         pumpDelivery()
     }
@@ -2187,6 +2207,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// What the steps after Whisper made of a transcript.
     private struct FinishedText {
         let finalTranscript: String
+        /// What Jot types with Polish off, when Polish changed the text.
+        var ruleText: String? = nil
         let outcome: TranscriptProcessingOutcome
         /// The fixed rules, the Replacements and Style (not Polish).
         let rulesMs: Double
@@ -2247,7 +2269,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // and its switches come last.
         let styled = StyleStep.apply(replaced, kind: kind, chosen: styles[kind] ?? .formal, hint: hint,
                                      dictionary: JotVocabulary.words(in: vocabulary))
-        return FinishedText(finalTranscript: styled.text, outcome: cleaned.outcome,
+        // "Get my words back": the same steps without Polish's rewrite.
+        let ruleText = polished.map { _ in
+            StyleStep.apply(ReplacementRules.apply(replacements, to: cleaned.finalTranscript), kind: kind,
+                            chosen: styles[kind] ?? .formal, hint: hint,
+                            dictionary: JotVocabulary.words(in: vocabulary)).text
+        }.flatMap { $0 == styled.text ? nil : $0 }
+        return FinishedText(finalTranscript: styled.text, ruleText: ruleText, outcome: cleaned.outcome,
                             rulesMs: rulesMs + DictationTimings.milliseconds(since: styleStart),
                             polish: polished?.summary, style: styled.note)
     }
@@ -2303,10 +2331,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private struct DictationResult {
         let parsedTranscript: TranscriptCommandParsingResult
         let finalTranscript: String
+        /// The rule-cleaned text when Polish changed it (`FinishedText.ruleText`).
+        var ruleText: String? = nil
         let status: String
         let timings: DictationTimings
         /// The screen's names that reached Whisper's prompt (memory only).
         var screenWords: [String] = []
+        /// Every name found on screen, so one that starts the text keeps its
+        /// capital mid-sentence (memory only, gone once pasted).
+        var screenNames: [String] = []
     }
 
     private static let microphoneDisconnectedNotice = "Microphone disconnected."
@@ -2515,10 +2548,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 result = .success(DictationResult(
                     parsedTranscript: parsedTranscript,
                     finalTranscript: finished.finalTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
+                    ruleText: finished.ruleText?.trimmingCharacters(in: .whitespacesAndNewlines),
                     status: Self.statusMessage(for: finished.outcome, parsedTranscript: parsedTranscript),
                     timings: timings,
                     screenWords: ScreenContextTerms.promptedScreenTerms(dictionary: promptVocabulary,
-                                                                        screenTerms: screenTerms)
+                                                                        screenTerms: screenTerms),
+                    screenNames: screenTerms
                 ))
             } catch {
                 result = .failure(error)
@@ -2651,7 +2686,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
 
         deliveryQueue.resolve(dictationID, .text(TextDelivery(
-            text: finalTranscript, pressEnter: shouldPressEnterAfterPaste, historyEntry: historyEntry,
+            text: finalTranscript, ruleText: dictation.ruleText.flatMap { $0.isEmpty ? nil : $0 },
+            bundleIdentifier: targetApp?.bundleIdentifier,
+            keptWords: PasteNames.words(in: JotVocabulary.words(in: customVocabulary) + dictation.screenNames),
+            pressEnter: shouldPressEnterAfterPaste, historyEntry: historyEntry,
             targetProcess: targetProcess, timings: dictation.timings, microphoneDisconnected: microphoneDisconnected)))
     }
 
@@ -2823,74 +2861,95 @@ final class AppState: ObservableObject, @unchecked Sendable {
             statusText = "Pasting..."
             let started = DispatchTime.now()
             // The clipboard is written only now, at this item's paste, once
-            // the shortcut keys are up (or after at most ~600 ms).
+            // the shortcut keys are up (or after at most ~600 ms), and after
+            // a look at the characters around the cursor (at most 80 ms) so
+            // the text joins what is there. A terminal is never read.
             performAfterShortcutReleased { [weak self] in
                 guard let self else { return }
-                let accessibilityTrusted = AXIsProcessTrusted()
-                let delivery = PasteDelivery.decide(
-                    accessibilityTrusted: accessibilityTrusted,
-                    secureInputEnabled: IsSecureEventInputEnabled(),
-                    targetProcess: item.targetProcess,
-                    frontmostProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier
-                )
-                #if JOT_ACCEPTANCE
-                JotAcceptance.log(delivery == .paste ? "pasted" : "clipboard_only", [
-                    "text": item.text,
-                    "frontmost": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""])
-                #endif
-                // What "Paste last dictation" pastes: the latest text delivered.
-                self.lastTranscript = item.text
-                self.notePossibleUserCopy()
-                var settle = self.clipboardSettleDelay
-                switch delivery {
-                case .paste:
-                    self.writeToClipboard(item.text)
-                    self.pasteAtCursor()
-                    self.holdHintPolicy.recordTypedDictation()
-                    if item.pressEnter {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + self.pressEnterAfterPasteDelay) { [weak self] in
-                            self?.pressEnter()
-                        }
-                        settle += self.pressEnterAfterPasteDelay
-                    }
-                    if item.microphoneDisconnected {
-                        self.pendingNotices.append("\(Self.microphoneDisconnectedNotice) What you said before was pasted.")
-                    }
-                    self.statusText = "Pasted at cursor."
-                case .clipboardOnly(let reason):
-                    let why: String
-                    switch reason {
-                    case .secureInput: why = "secure input is on"
-                    case .targetChanged: why = "another app is in front"
-                    case .noAccessibility: why = "no Accessibility permission"
-                    }
-                    os_log(.info, log: recordingLog, "paste not sent (%{public}@); dictation left on the clipboard", why)
-                    if reason == .noAccessibility { self.hasAccessibility = accessibilityTrusted }
-                    // Several in one burst are joined, not replaced; the joined
-                    // text is what the clipboard holds when the burst is over.
-                    let joined = self.clipboardPlan?.addClipboardOnly(item.text) ?? item.text
-                    self.writeToClipboard(joined)
-                    self.pendingNotices.append(item.microphoneDisconnected
-                        ? "\(Self.microphoneDisconnectedNotice) \(PasteDelivery.clipboardOnlyNotice)"
-                        : PasteDelivery.clipboardOnlyNotice)
-                    self.statusText = PasteDelivery.clipboardOnlyNotice
-                    settle = 0
-                }
-                if let entry = item.historyEntry, var timings = item.timings {
-                    timings.pasteMs = DictationTimings.milliseconds(since: started)
-                    self.updatePipelineHistoryTimings(entry, timings: timings)
-                }
-                self.scheduleReadyStatusReset(after: 3, matching: ["Pasted at cursor.", PasteDelivery.clipboardOnlyNotice])
-                // The pill can go to rest now if nothing else is waiting.
-                self.syncPill()
-                DispatchQueue.main.asyncAfter(deadline: .now() + settle) { [weak self] in
-                    guard let self else { return }
-                    // A text that could only be copied must be on the clipboard
-                    // whenever the user may press ⌘V for it.
-                    if delivery == .paste, self.clipboardPlan?.restoresAfterEachPaste == true { self.putBackClipboardValue() }
-                    self.finishDelivery(next.id)
-                }
+                let deliver = { (edges: CursorEdges?) in self.deliverText(item, id: next.id, edges: edges, started: started) }
+                guard let process = item.targetProcess ?? NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                      !AppKindTable.isTerminal(item.bundleIdentifier)
+                else { return deliver(nil) }
+                ScreenContextReader.shared.readCursorEdges(pid: process, bundleIdentifier: item.bundleIdentifier,
+                                                           completion: deliver)
             }
+        }
+    }
+
+    /// Types one text (or leaves it on the clipboard when it cannot reach its
+    /// app), shaped for where it lands (`PreparedPaste`). Main thread.
+    private func deliverText(_ item: TextDelivery, id: UInt64, edges: CursorEdges?, started: DispatchTime) {
+        let accessibilityTrusted = AXIsProcessTrusted()
+        let frontmostProcess = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let delivery = PasteDelivery.decide(
+            accessibilityTrusted: accessibilityTrusted,
+            secureInputEnabled: IsSecureEventInputEnabled(),
+            targetProcess: item.targetProcess,
+            frontmostProcess: frontmostProcess
+        )
+        #if JOT_ACCEPTANCE
+        JotAcceptance.log(delivery == .paste ? "pasted" : "clipboard_only", [
+            "text": item.text,
+            "frontmost": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""])
+        #endif
+        // What "Paste last dictation" pastes: the latest text delivered, as dictated.
+        lastTranscript = item.text
+        notePossibleUserCopy()
+        var settle = clipboardSettleDelay
+        switch delivery {
+        case .paste:
+            let prepared = PreparedPaste.prepare(item.text, bundleIdentifier: item.bundleIdentifier, edges: edges) {
+                item.keptWords.contains($0) || PasteNames.isName($0, in: item.text)
+            }
+            writeToClipboard(prepared.plain, html: prepared.html, shaped: true)
+            pasteAtCursor()
+            undoRecovery.pasted(ruleText: item.ruleText, at: ProcessInfo.processInfo.systemUptime,
+                                process: frontmostProcess)
+            holdHintPolicy.recordTypedDictation()
+            if item.pressEnter {
+                DispatchQueue.main.asyncAfter(deadline: .now() + pressEnterAfterPasteDelay) { [weak self] in
+                    self?.pressEnter()
+                }
+                settle += pressEnterAfterPasteDelay
+            }
+            if item.microphoneDisconnected {
+                pendingNotices.append("\(Self.microphoneDisconnectedNotice) What you said before was pasted.")
+            }
+            statusText = "Pasted at cursor."
+        case .clipboardOnly(let reason):
+            let why: String
+            switch reason {
+            case .secureInput: why = "secure input is on"
+            case .targetChanged: why = "another app is in front"
+            case .noAccessibility: why = "no Accessibility permission"
+            }
+            os_log(.info, log: recordingLog, "paste not sent (%{public}@); dictation left on the clipboard", why)
+            if reason == .noAccessibility { hasAccessibility = accessibilityTrusted }
+            undoRecovery.pasted(ruleText: nil, at: ProcessInfo.processInfo.systemUptime, process: nil)
+            // Several in one burst are joined, not replaced; the joined
+            // text is what the clipboard holds when the burst is over.
+            let text = AppKindTable.isTerminal(item.bundleIdentifier) ? TerminalPaste.oneLine(item.text) : item.text
+            let joined = clipboardPlan?.addClipboardOnly(text) ?? text
+            writeToClipboard(joined)
+            pendingNotices.append(item.microphoneDisconnected
+                ? "\(Self.microphoneDisconnectedNotice) \(PasteDelivery.clipboardOnlyNotice)"
+                : PasteDelivery.clipboardOnlyNotice)
+            statusText = PasteDelivery.clipboardOnlyNotice
+            settle = 0
+        }
+        if let entry = item.historyEntry, var timings = item.timings {
+            timings.pasteMs = DictationTimings.milliseconds(since: started)
+            updatePipelineHistoryTimings(entry, timings: timings)
+        }
+        scheduleReadyStatusReset(after: 3, matching: ["Pasted at cursor.", PasteDelivery.clipboardOnlyNotice])
+        // The pill can go to rest now if nothing else is waiting.
+        syncPill()
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle) { [weak self] in
+            guard let self else { return }
+            // A text that could only be copied must be on the clipboard
+            // whenever the user may press ⌘V for it.
+            if delivery == .paste, self.clipboardPlan?.restoresAfterEachPaste == true { self.putBackClipboardValue() }
+            self.finishDelivery(id)
         }
     }
 
@@ -2959,34 +3018,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
         #endif
     }
 
-    /// Puts one item's text on the clipboard (a space after sentence-ending
-    /// punctuation so the next dictation does not jam against it), marked
-    /// transient for clipboard managers unless the user keeps dictations in
-    /// their clipboard history.
-    private func writeToClipboard(_ transcript: String) {
-        let pasteboard = NSPasteboard.general
-        let textToWrite: String
-        if let last = transcript.last, ".!?".contains(last) {
-            textToWrite = transcript + " "
-        } else {
-            textToWrite = transcript
-        }
-        if keepDictationInClipboardHistory {
-            pasteboard.clearContents()
-            pasteboard.setString(textToWrite, forType: .string)
-        } else {
-            // See github.com/nicke5012/TransientPasteboardType
-            let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
-            let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-            let autoGeneratedType = NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType")
-            let legacyTransientType = NSPasteboard.PasteboardType("de.petermaurer.TransientPasteboardType")
-            pasteboard.declareTypes([.string, transientType, concealedType, autoGeneratedType, legacyTransientType], owner: nil)
-            pasteboard.setString(textToWrite, forType: .string)
-            for type in [transientType, concealedType, autoGeneratedType, legacyTransientType] {
-                pasteboard.setString("", forType: type)
-            }
-        }
-        clipboardPlan?.didWrite(textToWrite, changeCount: pasteboard.changeCount)
+    /// Puts one item's text on the clipboard (with `html` too, for an app
+    /// that renders rich paste), marked transient for clipboard managers
+    /// unless the user keeps dictations in their clipboard history. Text
+    /// that is not `shaped` for its field gets what Jot always added: a space
+    /// after sentence-ending punctuation (`PasteJoin.unread`).
+    private func writeToClipboard(_ transcript: String, html: String? = nil, shaped: Bool = false) {
+        let textToWrite = shaped ? transcript : PasteJoin.unread(transcript)
+        let changeCount = PasteboardWriter.write(textToWrite, html: html, keepInHistory: keepDictationInClipboardHistory)
+        clipboardPlan?.didWrite(textToWrite, changeCount: changeCount)
     }
 
     private func performAfterShortcutReleased(attempt: Int = 0, action: @escaping () -> Void) {

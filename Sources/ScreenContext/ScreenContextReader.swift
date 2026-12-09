@@ -93,7 +93,135 @@ final class ScreenContextReader: @unchecked Sendable {
         return capture
     }
 
+    /// How long the read before a paste may hold the paste up.
+    static let edgesBudget: TimeInterval = 0.08
+
+    /// Right before a paste: the few characters on each side of the cursor
+    /// in the focused field of `pid` (`CursorEdges`), so the text can be
+    /// joined to what is there (`PasteJoin`). Nothing else is read, and
+    /// nothing is kept once the paste is shaped. The same rules as the
+    /// capture: nothing when the setting is off, Accessibility is not
+    /// granted, the app is Jot or a password manager, or a secure field has
+    /// focus. `completion` runs on the main thread within `edgesBudget`;
+    /// nil there means "could not be told", and the text is typed as before.
+    func readCursorEdges(pid: pid_t, bundleIdentifier: String?, completion: @escaping (CursorEdges?) -> Void) {
+        guard ScreenContextPolicy.isEnabled(),
+              ScreenContextPolicy.allows(bundleIdentifier: bundleIdentifier,
+                                         ownBundleIdentifier: Bundle.main.bundleIdentifier),
+              pid != ProcessInfo.processInfo.processIdentifier,
+              AXIsProcessTrusted()
+        else { return completion(nil) }
+        final class Once { var done = false }
+        let once = Once()
+        let deliver = { (edges: CursorEdges?) in
+            DispatchQueue.main.async {
+                guard !once.done else { return }
+                once.done = true
+                completion(edges)
+            }
+        }
+        let started = DispatchTime.now()
+        queue.async { [self] in
+            let edges = cursorEdges(pid: pid)
+            os_log(.info, log: screenContextLog, "cursor edges %{public}@ in %.0f ms",
+                   edges == nil ? "unread" : "read", DictationTimings.milliseconds(since: started))
+            deliver(edges)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.edgesBudget) { deliver(nil) }
+    }
+
     // MARK: - On the queue
+
+    private func cursorEdges(pid: pid_t) -> CursorEdges? {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
+        guard let field = element(application, kAXFocusedUIElementAttribute) else { return nil }
+        let node = AXNode(field)
+        guard !ScreenContextPolicy.isSecure(role: node.role, subrole: node.subrole), let role = node.role else { return nil }
+        // A WebKit editor (Mail's compose, a rich editor in Safari): the
+        // cursor is a text marker, not a range.
+        if role == "AXWebArea" { return markerEdges(field) }
+        guard ScreenContextPolicy.textRoles.contains(role) || settable(field, kAXValueAttribute),
+              let selection = range(field, kAXSelectedTextRangeAttribute), selection.location >= 0
+        else { return nil }
+        let start = selection.location
+        let end = selection.location + max(0, selection.length)
+        if let count = number(field, kAXNumberOfCharactersAttribute), end <= count,
+           let edges = edges(field, start: start, end: end, count: count) {
+            return edges
+        }
+        // No character count, or no text by range: the value itself, if it
+        // is short enough to ask for.
+        guard (number(field, kAXNumberOfCharactersAttribute) ?? 0) <= 20_000,
+              let value = string(field, kAXValueAttribute) as NSString?, end <= value.length
+        else { return nil }
+        let beforeStart = max(0, start - CursorEdges.readBefore)
+        return CursorEdges(
+            before: value.substring(with: NSRange(location: beforeStart, length: start - beforeStart)),
+            after: value.substring(with: NSRange(location: end, length: min(CursorEdges.readAfter, value.length - end))))
+    }
+
+    /// The characters before `start` and after `end` in a field of `count`
+    /// characters, asked for by range.
+    private func edges(_ field: AXUIElement, start: Int, end: Int, count: Int) -> CursorEdges? {
+        let beforeStart = max(0, start - CursorEdges.readBefore)
+        let afterLength = min(CursorEdges.readAfter, count - end)
+        guard let before = start == beforeStart ? "" : text(field, in: CFRange(location: beforeStart, length: start - beforeStart)),
+              let after = afterLength == 0 ? "" : text(field, in: CFRange(location: end, length: afterLength))
+        else { return nil }
+        return CursorEdges(before: before, after: after)
+    }
+
+    /// The edges in a WebKit web area, all in text markers (its string by
+    /// range counts differently): the selection's two ends, and the markers
+    /// a few characters before and after them.
+    private func markerEdges(_ area: AXUIElement) -> CursorEdges? {
+        var selected: CFTypeRef?
+        var last: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(area, "AXSelectedTextMarkerRange" as CFString, &selected) == .success,
+              let selected, CFGetTypeID(selected) == AXTextMarkerRangeGetTypeID(),
+              AXUIElementCopyAttributeValue(area, "AXEndTextMarker" as CFString, &last) == .success,
+              let last, CFGetTypeID(last) == AXTextMarkerGetTypeID()
+        else { return nil }
+        // The types are checked above.
+        let range = selected as! AXTextMarkerRange
+        let startMarker = AXTextMarkerRangeCopyStartMarker(range)
+        let endMarker = AXTextMarkerRangeCopyEndMarker(range)
+        guard let start = parameterized(area, "AXIndexForTextMarker", startMarker) as? NSNumber,
+              let end = parameterized(area, "AXIndexForTextMarker", endMarker) as? NSNumber,
+              let count = parameterized(area, "AXIndexForTextMarker", last) as? NSNumber,
+              let from = marker(area, at: max(0, start.intValue - CursorEdges.readBefore)),
+              let to = marker(area, at: min(count.intValue, end.intValue + CursorEdges.readAfter)),
+              let before = parameterized(area, "AXStringForTextMarkerRange",
+                                         AXTextMarkerRangeCreate(nil, from, startMarker)) as? String,
+              let after = parameterized(area, "AXStringForTextMarkerRange",
+                                        AXTextMarkerRangeCreate(nil, endMarker, to)) as? String
+        else { return nil }
+        return CursorEdges(before: before, after: after)
+    }
+
+    private func marker(_ area: AXUIElement, at index: Int) -> AXTextMarker? {
+        guard let value = parameterized(area, "AXTextMarkerForIndex", NSNumber(value: index)),
+              CFGetTypeID(value) == AXTextMarkerGetTypeID() else { return nil }
+        return (value as! AXTextMarker)  // the type is checked above
+    }
+
+    private func parameterized(_ element: AXUIElement, _ attribute: String, _ parameter: CFTypeRef) -> CFTypeRef? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, attribute as CFString, parameter, &result) == .success
+        else { return nil }
+        return result
+    }
+
+    /// Part of a field's text, by UTF-16 range (as Accessibility counts).
+    private func text(_ field: AXUIElement, in range: CFRange) -> String? {
+        var wanted = range
+        guard let value = AXValueCreate(.cfRange, &wanted) else { return nil }
+        var result: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+            field, kAXStringForRangeParameterizedAttribute as CFString, value, &result) == .success else { return nil }
+        return result as? String
+    }
 
     private func read(pid: pid_t, appName: String?, bundleIdentifier: String?, deadline: DispatchTime) -> ScreenContext? {
         let application = AXUIElementCreateApplication(pid)

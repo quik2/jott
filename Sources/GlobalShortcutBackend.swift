@@ -40,6 +40,8 @@ final class GlobalShortcutBackend {
 
     var onInputEvent: ((ShortcutInputEvent) -> ShortcutConsumeDecision)?
     var onEscapeKeyPressed: (() -> Bool)?
+    /// ⌘Z from the keyboard (Jot's own events excluded). Observed, never consumed.
+    var onUndoKeyPressed: (() -> Void)?
 
     func start() throws {
         stop()
@@ -171,6 +173,12 @@ final class GlobalShortcutBackend {
         }
 
         guard !ShortcutBinding.modifierKeyCodes.contains(event.keyCode) else { return false }
+        // ⌘Z, only noted (never consumed): "Get my words back" after an undone paste.
+        if !event.isARepeat,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "z" {
+            onUndoKeyPressed?()
+        }
         let snapshotDecision = onInputEvent?(
             .modifierSnapshot(ModifierKeyEventState.pressedModifierKeyCodes(
                 for: event,

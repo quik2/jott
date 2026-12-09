@@ -38,7 +38,9 @@ A change that breaks one of these is wrong, however small.
   UserDefaults `use_screen_context`, on by default): through Accessibility,
   when recording starts, off the main thread within 80 ms, the focused
   window's title and text (a bounded walk) and the focused field's text near
-  the cursor and selection. Never Jot itself, never the password managers in
+  the cursor and selection; and right before each paste, within 80 ms, the
+  few characters on either side of the cursor (`readCursorEdges`), to join
+  the text to them. Never Jot itself, never the password managers in
   `ScreenContextPolicy.deniedBundleIdentifiers`, never a secure field (nothing
   at all while one is focused). It is used for that dictation only (names in
   Whisper's prompt after the Dictionary's, and the title, names and text in

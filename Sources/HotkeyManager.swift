@@ -10,6 +10,8 @@ final class HotkeyManager {
 
     var onShortcutEvent: ((ShortcutEvent) -> Void)?
     var onEscapeKeyPressed: (() -> Bool)?
+    /// ⌘Z from the keyboard; observed only.
+    var onUndoKeyPressed: (() -> Void)?
     /// Asked on every key event: is a hold-mode dictation in progress, so
     /// Space with the hold key down should latch hands-free (and be swallowed)?
     var holdSessionIsActive: (() -> Bool)?
@@ -37,11 +39,15 @@ final class HotkeyManager {
         backend.onEscapeKeyPressed = { [weak self] in
             self?.onEscapeKeyPressed?() ?? false
         }
+        backend.onUndoKeyPressed = { [weak self] in
+            self?.onUndoKeyPressed?()
+        }
         do {
             try backend.start()
         } catch {
             backend.onInputEvent = nil
             backend.onEscapeKeyPressed = nil
+            backend.onUndoKeyPressed = nil
             inputState = ShortcutInputState()
             throw error
         }
@@ -51,6 +57,7 @@ final class HotkeyManager {
         backend.stop()
         backend.onInputEvent = nil
         backend.onEscapeKeyPressed = nil
+        backend.onUndoKeyPressed = nil
         inputState = ShortcutInputState()
     }
 
