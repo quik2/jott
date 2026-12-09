@@ -372,6 +372,18 @@ h1 {
 }
 .key-fn { position: absolute; top: 6px; right: 8px; font-size: 12px; font-weight: 600; }
 .key-globe { position: absolute; left: 7px; bottom: 7px; width: 12px; height: 12px; }
+/* You can press it too (main.js makes it a button): tap to replay, hold to keep talking.
+   The pill answers the same press. */
+.key[role="button"], .pill.is-live {
+  cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none;
+}
+.key[role="button"]:focus-visible { outline: none; }
+.key[role="button"]:focus-visible .key-cap { outline: 2px solid var(--lagoon); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .key[role="button"]:not(.is-down):hover .key-cap { transform: translateY(-1px); color: var(--lagoon-ink); transition: transform 400ms var(--spring-pop), box-shadow 200ms ease, color 160ms ease; }
+}
 .key.is-down .key-cap {
   transform: translateY(2.5px);
   box-shadow: 0 0 0 0.5px rgba(16, 24, 40, 0.18), 0 0.5px 0 #cdd1d7, 0 2px 5px -2px rgba(16, 24, 40, 0.3), 0 0 0 4px rgba(31, 182, 213, 0.2);
@@ -424,16 +436,42 @@ h2 {
 .sub { margin-top: 18px; font-size: clamp(17px, 1.5vw, 19px); line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
 .center .sub { margin-left: auto; margin-right: auto; max-width: 32em; }
 
-.reveal { opacity: 0; transform: translateY(18px); transition: opacity 700ms var(--ease-out), transform 900ms var(--ease-out); }
-.reveal.in { opacity: 1; transform: none; }
+/* Scroll reveals settle as they reach the reading zone, the lower edge of the middle of the
+   screen, so they're done before your eye gets there. Where the browser has scroll timelines
+   (html.sdt, set in main.js) they're tied straight to the scroll: the page never runs ahead
+   of your finger, and a flick can't outrun them. Elsewhere an IntersectionObserver plays them
+   once. They move with `translate` / `scale`, never `transform`, so hover and press states
+   (and the icon's lean) keep working underneath. */
+.reveal { opacity: 0; translate: 0 12px; transition: opacity 600ms var(--ease-out), translate 700ms var(--ease-out); }
+.reveal.in { opacity: 1; translate: none; }
+.closer-icon.reveal { translate: none; scale: 0.94; transition: opacity 600ms var(--ease-out), scale 700ms var(--ease-out); }
+.closer-icon.reveal.in { scale: none; }
 
-/* Section headlines arrive word by word */
+/* Section headlines come into focus word by word. They start faint rather than missing, so a
+   heading at the bottom edge never reads as a gap in the page. */
 .words .wd {
-  display: inline-block; opacity: 0; transform: translateY(0.32em); filter: blur(6px);
-  transition: opacity 600ms var(--ease-out), transform 800ms var(--ease-out), filter 600ms var(--ease-out);
-  transition-delay: calc(var(--wi) * 55ms);
+  display: inline-block; opacity: 0.15; transform: translateY(0.25em); filter: blur(4px);
+  transition: opacity 560ms var(--ease-out), transform 680ms var(--ease-out), filter 560ms var(--ease-out);
+  transition-delay: calc(var(--wi) * 45ms);
 }
 .words.in .wd { opacity: 1; transform: none; filter: blur(0); }
+
+/* Scroll-linked version: from just after an element peeks in at the bottom until its top is
+   about a quarter of the screen up. A plain ease-out spreads the change across that whole
+   stretch (the punchier UI curves would spend it all at the very edge). Headline words share
+   their heading's timeline, a step apart. */
+.sdt .reveal, .sdt .words .wd { transition: none; animation-duration: auto; animation-fill-mode: both; animation-timing-function: ease-out; }
+.sdt .reveal { opacity: 1; translate: none; animation-name: rvIn; animation-timeline: view(); animation-range: cover 2vh cover 24vh; }
+.sdt .closer-icon.reveal { scale: none; animation-name: rvIcon; }
+.sdt .words { view-timeline: --hl block; }
+.sdt .words .wd {
+  opacity: 1; transform: none; filter: none;
+  animation-name: wdIn; animation-timeline: --hl;
+  animation-range: cover calc(2vh + var(--wi) * 1.1vh) cover calc(19vh + var(--wi) * 1.1vh);
+}
+@keyframes rvIn { from { opacity: 0; translate: 0 12px; } }
+@keyframes rvIcon { from { opacity: 0; scale: 0.94; } }
+@keyframes wdIn { from { opacity: 0.15; transform: translateY(0.25em); filter: blur(4px); } }
 
 /* The app icons lean toward the cursor and bounce when tapped (driven by main.js) */
 .hero-copy { perspective: 700px; perspective-origin: 50% 34px; }
@@ -462,8 +500,10 @@ h2 {
     0 2px 4px rgba(16, 24, 40, 0.04),
     0 30px 60px -28px color-mix(in srgb, var(--tint) 55%, rgba(16, 24, 40, 0.5));
   transform: none; z-index: 3; filter: none; opacity: 1;
-  transition: transform 680ms var(--spring), filter 460ms var(--ease-out), opacity 460ms ease;
+  transition: transform 680ms var(--spring), translate 680ms var(--spring), rotate 680ms var(--spring), filter 460ms var(--ease-out), opacity 460ms ease;
 }
+/* While a finger (or mouse) drags the front card it follows 1:1; main.js sets translate/rotate */
+.app-card.is-dragging { transition: filter 460ms var(--ease-out), opacity 460ms ease; }
 /* The deck: the neighbours wait behind on their finished frame, smaller, fanned, softly
    blurred under a light veil, so you can tell which app is next without it competing. */
 .app-card::after {
@@ -537,13 +577,17 @@ h2 {
   transition: transform 200ms var(--ease);
   -webkit-tap-highlight-color: transparent;
 }
-.arrow svg { width: 16px; height: 16px; }
+.arrow svg { width: 16px; height: 16px; transition: translate 220ms var(--ease); }
 .arrow:active { transform: scale(0.92); transition-duration: 110ms; }
 .arrow:focus-visible { border-radius: 50%; }
 @media (hover: hover) and (pointer: fine) {
   .arrow:hover { transform: translateY(-1px); transition: transform 400ms var(--spring-pop); }
   .arrow:hover:active { transform: scale(0.92); transition: transform 110ms var(--ease); }
+  /* The chevron leans a hair the way it'll take you */
+  .arrow:hover svg { translate: calc(var(--dir, 1) * 1.5px) 0; transition: translate 400ms var(--spring-pop); }
+  .arrow:hover:active svg { translate: calc(var(--dir, 1) * 2.5px) 0; transition: translate 110ms var(--ease); }
 }
+.arrow[data-dir="-1"] { --dir: -1; }
 .dots { display: flex; align-items: center; gap: 4px; }
 .dot { position: relative; width: 24px; height: 24px; -webkit-tap-highlight-color: transparent; }
 .dot::before {
@@ -680,6 +724,15 @@ h2 .h-b { color: #a3a8b0; }
   .k-tile:hover::after { opacity: 1; }
   .k-tile:hover .kt-ico { transform: rotate(-10deg) scale(1.1); transition: transform 500ms var(--spring-pop); }
 }
+
+/* A soft light in the key's own colour follows the cursor across the cap, like light on
+   plastic. The span stays put and clips; only its inner glow moves (translate, set in main.js). */
+.kt-light { position: absolute; inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 320ms ease; }
+.kt-light i {
+  position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 15%, transparent), color-mix(in srgb, var(--tint) 5%, transparent) 55%, transparent);
+}
+.k-tile.is-lit .kt-light { opacity: 1; transition-duration: 180ms; }
 
 /* The emoji you'd get, cycling: 🔥 🇯🇵 💀 🥑 */
 /* ...and the words you'd say, swapped in step. All four share one grid cell, so the tile never reflows. */
@@ -819,7 +872,8 @@ h2 .h-b { color: #a3a8b0; }
   html { scroll-behavior: auto; }
   .rise { animation: fadeIn 300ms ease both; }
   @keyframes fadeIn { from { opacity: 0; } }
-  .reveal, .reveal.in { transform: none; transition: opacity 300ms ease; }
+  .reveal, .reveal.in { translate: none; scale: none; transition: opacity 300ms ease; }
+  .sdt .reveal, .sdt .words .wd { animation: none; }
   .pill, .beads, .app-card, .app-card::after, .apps-caption { transition: none !important; }
   /* Buttons and cards: no movement, just the colour and shadow changes */
   .btn, .btn:hover, .btn:active, .btn:focus-visible, .btn .i, .btn:hover .i,

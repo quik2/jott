@@ -15,7 +15,8 @@ addEventListener("scroll", onScroll, { passive: true });
 onScroll();
 
 /* ---------- Scroll reveals ---------- */
-document.querySelectorAll(".section .sub, .apps-stage, .apps-controls, .closer .ctas, .closer-icon")
+// Visuals settle in as you scroll; controls (arrows, buttons) are simply there, never half-faded.
+document.querySelectorAll(".section .sub, .apps-stage, .closer-icon")
   .forEach((el) => el.classList.add("reveal"));
 // Section headlines come in word by word, line by line (two-tone: .h-a ink, .h-b grey).
 // The h2 keeps its text for screen readers via aria-label.
@@ -35,12 +36,18 @@ document.querySelectorAll(".section h2").forEach((h) => {
   });
   h.classList.add("words");
 });
-const revealer = new IntersectionObserver((entries) => {
-  for (const e of entries) if (e.isIntersecting) {
-    e.target.classList.add("in"); revealer.unobserve(e.target);
-  }
-}, { rootMargin: "0px 0px -12% 0px" });
-document.querySelectorAll(".reveal, .words").forEach((el) => revealer.observe(el));
+// Where the browser has scroll timelines, CSS ties the reveals to the scroll itself (html.sdt).
+// Elsewhere they play once as the element's top crosses into the lower fifth of the screen.
+if (!reduceMotion && CSS.supports?.("animation-timeline: view()")) {
+  document.documentElement.classList.add("sdt");
+} else {
+  const revealer = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      e.target.classList.add("in"); revealer.unobserve(e.target);
+    }
+  }, { rootMargin: "0px 0px -18% 0px" });
+  document.querySelectorAll(".reveal, .words").forEach((el) => revealer.observe(el));
+}
 
 /* ---------- App icons: lean toward the cursor, bounce when pressed ---------- */
 // Uses the individual `rotate`, `translate` and `scale` properties so it never fights the
@@ -188,6 +195,13 @@ async function runHero() {
     const pad = parseFloat(getComputedStyle(field).paddingTop) * 2;
     field.style.height = Math.max(32, body.offsetHeight + pad) + "px";
   };
+  // Every pause in a take goes through wait(), so a visitor pressing fn can cut in at any beat.
+  const ABORT = Symbol("abort");
+  let cut = () => {}, cutP;
+  const arm = () => { cutP = new Promise((_, rej) => (cut = () => rej(ABORT))); cutP.catch(() => {}); };
+  arm();
+  const wait = (ms) => Promise.race([sleep(ms), cutP]);
+
   const typeDraft = async (text) => {
     const typed = document.createElement("p");
     typed.className = "hm-typed";
@@ -198,7 +212,7 @@ async function runHero() {
       s.className = "w"; s.textContent = w + " ";
       typed.insertBefore(s, caret);
       fitField();
-      if (!reduceMotion) await sleep(34);
+      if (!reduceMotion) await wait(34);
     }
     return typed;
   };
@@ -229,62 +243,136 @@ async function runHero() {
   const gate = watch(stage);
   document.addEventListener("visibilitychange", () => { if (document.hidden) pill.stop(); });
 
+  // The key looks pressed while the demo holds it or while you do.
+  let scriptDown = false, youDown = false;
+  const syncKey = () => key.classList.toggle("is-down", scriptDown || youDown);
+
+  // One take. `hold` is null when the demo plays itself; when you hold fn it's
+  // { down, up }: the words stream while you hold, and catch up at once if you let go early.
+  async function take(script, hold) {
+    pill.start();
+
+    // Press and hold fn: the pill grows into listening.
+    line.textContent = "";
+    line.style.right = "50%";
+    said.classList.remove("is-clean", "is-gone");
+    scriptDown = true; syncKey();
+    await wait(120);
+    pill.state = "listen"; pill.level = 0.05;
+    await wait(420);
+    said.classList.add("is-on");
+
+    // Talking (about 130 ms a word, a beat at commas, fillers a touch quicker): each word
+    // lifts the beads and lands on the right of the caption.
+    for (const { w, filler } of wordsFrom(script.said)) {
+      const s = document.createElement("span");
+      s.className = "w" + (filler ? " f" : ""); s.textContent = w;
+      placeLine(() => line.append(s));
+      if (hold && !hold.down) { scriptDown = false; syncKey(); pill.level = 0.3; await wait(20); continue; }
+      pill.level = filler ? 0.35 : 0.6 + Math.random() * 0.4;
+      await wait(60);
+      pill.level = 0.04 + Math.random() * 0.1;
+      await wait((filler ? 45 : 60 + Math.random() * 25) + (/,$/.test(w) ? 90 : 0));
+    }
+    pill.level = 0;
+    if (hold) {
+      // Still holding after the last word? It keeps listening until you let go.
+      await Promise.race([hold.up, cutP]);
+      scriptDown = false; syncKey();
+      await wait(160);
+    } else await wait(380);
+
+    // Let go: the struck words drop out, the line sinks into the pill, the clean text types in.
+    scriptDown = false; syncKey();
+    pill.state = "think";
+    said.classList.add("is-clean");
+    await wait(300);
+    placeLine(() => line.querySelectorAll(".f").forEach((f) => f.classList.add("gone")));
+    await wait(350);
+    said.classList.add("is-gone");
+    pill.state = "rest";
+    const typed = await typeDraft(script.out.join(" "));
+    if (script.tone) { await wait(700); addTone(typed, script.tone, true); }
+  }
+
+  // You can press fn yourself (or the pill): a tap replays the take now, a hold keeps it
+  // listening for as long as you hold. A touch that turns into a scroll does nothing.
+  let request = null; // a visitor's press, waiting for the loop: { hold } or { tap: true }
+  let pending = 0, hold = null;
+  const begin = (req) => { // drop whatever beat we're in; the key stays down into the new take
+    request = req; scriptDown = true; syncKey();
+    cut(); arm();
+  };
+  const startTake = (tap) => {
+    clearTimeout(pending); pending = 0;
+    if (tap) return begin({ tap: true });
+    let up; hold = { down: true, up: new Promise((r) => (up = r)) };
+    hold.release = () => { hold.down = false; up(); };
+    begin({ hold });
+  };
+  const press = () => {
+    if (youDown) return;
+    youDown = true; syncKey();
+    pending = setTimeout(() => startTake(false), 140); // a beat to tell a hold from a tap or a scroll
+  };
+  const release = (cancelled) => {
+    if (!youDown) return;
+    youDown = false; syncKey();
+    if (pending) { clearTimeout(pending); pending = 0; if (!cancelled) startTake(true); return; }
+    hold?.release(); hold = null;
+  };
+  key.setAttribute("role", "button");
+  key.setAttribute("tabindex", "0");
+  key.setAttribute("aria-label", "Replay the dictation. Hold to keep talking.");
+  key.removeAttribute("aria-hidden");
+  const pillEl = document.getElementById("hero-pill");
+  pillEl.classList.add("is-live");
+  for (const el of [key, pillEl]) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.pointerType === "mouse") { e.preventDefault(); el.setPointerCapture(e.pointerId); }
+      press();
+    });
+    el.addEventListener("pointerup", () => release(false));
+    el.addEventListener("pointercancel", () => release(true));
+    el.addEventListener("lostpointercapture", () => release(false));
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+  key.addEventListener("keydown", (e) => {
+    if (e.key !== " " && e.key !== "Enter") return;
+    e.preventDefault();
+    if (!e.repeat) press();
+  });
+  key.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") release(false); });
+  key.addEventListener("blur", () => release(false));
+
+  let si = 0;
   await sleep(900); // let the page settle in first
   for (;;) {
-    for (const script of HERO_SCRIPTS) {
-      await gate.ready();
-      pill.start();
-
-      // Press and hold fn: the pill grows into listening.
-      line.textContent = "";
-      line.style.right = "50%";
-      said.classList.remove("is-clean", "is-gone");
-      key.classList.add("is-down");
-      await sleep(120);
-      pill.state = "listen"; pill.level = 0.05;
-      await sleep(420);
-      said.classList.add("is-on");
-
-      // Talking (about 130 ms a word, a beat at commas, fillers a touch quicker): each word
-      // lifts the beads and lands on the right of the caption.
-      for (const { w, filler } of wordsFrom(script.said)) {
-        const s = document.createElement("span");
-        s.className = "w" + (filler ? " f" : ""); s.textContent = w;
-        placeLine(() => line.append(s));
-        pill.level = filler ? 0.35 : 0.6 + Math.random() * 0.4;
-        await sleep(60);
-        pill.level = 0.04 + Math.random() * 0.1;
-        await sleep((filler ? 45 : 60 + Math.random() * 25) + (/,$/.test(w) ? 90 : 0));
+    const req = request; request = null;
+    try {
+      if (!req) await Promise.race([gate.ready(), cutP]);
+      // Start over: the draft fades out and the caret goes back to the start of the empty field.
+      if (req) si = 0;
+      if (si === 0 && body.querySelector(".hm-typed")) {
+        body.classList.add("is-clearing");
+        await wait(req ? 180 : 320);
+        body.append(caret);
+        body.querySelectorAll(".hm-typed").forEach((p) => p.remove());
+        body.classList.remove("is-clearing");
+        fitField();
+        if (!req) await wait(500);
       }
-      pill.level = 0;
-      await sleep(380);
-
-      // Let go: the struck words drop out, the line sinks into the pill, the clean text types in.
-      key.classList.remove("is-down");
-      pill.state = "think";
-      said.classList.add("is-clean");
-      await sleep(300);
-      placeLine(() => line.querySelectorAll(".f").forEach((f) => f.classList.add("gone")));
-      await sleep(350);
-      said.classList.add("is-gone");
-      pill.state = "rest";
-      const typed = await typeDraft(script.out.join(" "));
-      if (script.tone) { await sleep(700); addTone(typed, script.tone, true); }
-      await sleep(2400);
+      await take(HERO_SCRIPTS[si], req?.hold || null);
+      si = (si + 1) % HERO_SCRIPTS.length;
+      await wait(2400);
       said.classList.remove("is-on");
-      await sleep(900);
+      await wait(900);
       pill.stop();
+      if (si === 0) await wait(2200);
+    } catch (e) {
+      if (e !== ABORT) throw e;
     }
-
-    // Start over: the draft fades out and the caret goes back to the start of the empty field.
-    await sleep(2200);
-    body.classList.add("is-clearing");
-    await sleep(320);
-    body.append(caret);
-    body.querySelectorAll(".hm-typed").forEach((p) => p.remove());
-    body.classList.remove("is-clearing");
-    fitField();
-    await sleep(500);
   }
 }
 
@@ -447,7 +535,7 @@ function runApps() {
     }
   }
 
-  const paused = () => !live || hovering || focused || document.hidden;
+  const paused = () => !live || hovering || focused || dragging || document.hidden;
   function advanceLater() {
     clearTimeout(timer); wantNext = false;
     if (reduceMotion) return;
@@ -475,15 +563,54 @@ function runApps() {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); go(active + (e.key === "ArrowRight" ? 1 : -1)); }
   });
 
-  // Swipe on touch: a clear horizontal flick moves one card.
-  let x0 = null, y0 = 0;
-  stage.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { x0 = e.clientX; y0 = e.clientY; } });
-  stage.addEventListener("pointerup", (e) => {
-    if (x0 === null) return;
-    const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) go(active + (dx < 0 ? 1 : -1));
+  // Drag the front card sideways: it follows the pointer 1:1 (easing off past half a card),
+  // then either carries on to the next app, judged by where the flick would land, or springs
+  // home. A mostly vertical move is left to the page scroll.
+  let drag = null, dragging = false, swallowClick = false;
+  const settleCard = (c) => { c.classList.remove("is-dragging"); c.style.translate = c.style.rotate = ""; };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || drag) return;
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false, card: cards[active], hist: [[e.timeStamp, e.clientX]] };
   });
-  stage.addEventListener("pointercancel", () => (x0 = null));
+  stage.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      drag.on = dragging = true;
+      drag.x0 = e.clientX; // start tracking from here so the card doesn't jump
+      stage.setPointerCapture(e.pointerId);
+      clearTimeout(timer); if (idle()) wantNext = true;
+      if (!reduceMotion) drag.card.classList.add("is-dragging");
+    }
+    const x = e.clientX - drag.x0, w = drag.card.offsetWidth, lim = w * 0.5;
+    const ex = Math.abs(x) <= lim ? x : Math.sign(x) * (lim + (Math.abs(x) - lim) * 0.35);
+    drag.x = x;
+    drag.hist.push([e.timeStamp, e.clientX]);
+    if (drag.hist.length > 6) drag.hist.shift();
+    if (!reduceMotion) { drag.card.style.translate = `${ex.toFixed(1)}px 0`; drag.card.style.rotate = `${(ex / w * 4).toFixed(2)}deg`; }
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (!d.on) return;
+    dragging = false; swallowClick = true; setTimeout(() => (swallowClick = false), 0);
+    // Velocity over the last ~80 ms (none if the finger paused before letting go), then Apple's
+    // projection with its snappier deceleration: where would this flick come to rest?
+    const [t1, x1] = d.hist[d.hist.length - 1];
+    const [t0, xa] = d.hist.find(([t]) => t1 - t < 80) || d.hist[0];
+    const v = t1 > t0 && e.timeStamp - t1 < 60 ? ((x1 - xa) / (t1 - t0)) * 1000 : 0; // px/s
+    const rest = d.x + (v / 1000) * 0.99 / (1 - 0.99);
+    settleCard(d.card);
+    const flick = Math.abs(v) > 350 && Math.sign(v) === Math.sign(d.x); // a quick flick counts even if short
+    if (e.type !== "pointercancel" && (flick || Math.abs(rest) > d.card.offsetWidth * 0.3)) go(active + ((flick ? v : rest) < 0 ? 1 : -1));
+    else resume();
+  };
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+  stage.addEventListener("click", (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  stage.addEventListener("dragstart", (e) => e.preventDefault()); // no ghost-dragging the app icons
 
   layout();
   if (reduceMotion) return;
@@ -551,6 +678,24 @@ function runKeys() {
   document.fonts?.ready.then(shade);
 
   if (reduceMotion) { kb.classList.add("in", "settled"); return; }
+
+  // A soft light in the key's colour follows the cursor across the cap (mouse only).
+  if (finePointer) tiles.forEach((tile) => {
+    const light = document.createElement("span");
+    light.className = "kt-light"; light.setAttribute("aria-hidden", "true");
+    const glow = document.createElement("i");
+    light.append(glow); tile.prepend(light);
+    let raf = 0, px = 0, py = 0;
+    const paint = () => { raf = 0; glow.style.translate = `${px.toFixed(1)}px ${py.toFixed(1)}px`; };
+    const aim = (e) => {
+      const r = tile.getBoundingClientRect();
+      px = e.clientX - r.left; py = e.clientY - r.top;
+      if (!raf) raf = requestAnimationFrame(paint);
+    };
+    tile.addEventListener("pointerenter", (e) => { if (e.pointerType !== "mouse") return; aim(e); paint(); tile.classList.add("is-lit"); });
+    tile.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") aim(e); });
+    tile.addEventListener("pointerleave", () => tile.classList.remove("is-lit"));
+  });
 
   let inView = false;
   const sync = () => section.classList.toggle("is-paused", !inView || document.hidden);
