@@ -9,7 +9,7 @@ import FoundationModels
 ///
 ///   PolishEval --model <gguf> [--draft <gguf>] --input <jsonl> [--glossary <file>]
 ///              [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N]
-///              [--no-screen] [--no-past] [--template chatml] [--show]
+///              [--no-screen] [--no-past] [--template chatml] [--style <style.json>] [--raw-input] [--show]
 ///   PolishEval --apple --input <jsonl> ...    (Apple's on-device model, for comparison)
 ///   PolishEval --rescore <out.jsonl> --input <jsonl>   (the guard again over saved replies)
 ///
@@ -19,6 +19,15 @@ import FoundationModels
 /// "raw" may be missing. The context is built as the app builds it: the
 /// profile's setting, the screen hint, and the past texts most like the
 /// dictation (`PastWriting`, with the on-device sentence embedding).
+/// After Polish the row goes through `StyleStep` as in the app: the Style
+/// for the kind of app ("writing": "formal", "casual" or "veryCasual";
+/// Formal by default) and, for personal messages with a texting style, its
+/// switches. A row's texting style is "style": a path to a style file (the
+/// app's `style.json`, or a bare profile), relative to the input file;
+/// `--style` gives every personal-messages row without one the same file.
+/// With a style, Polish sees its sentence and examples instead of "past".
+/// `--raw-input` gives the model Whisper's text with only the spoken emoji
+/// applied, not the rules' (the rules' text is still what a refusal types).
 ///
 /// The repository holds no dictations: the input path is an argument. Text
 /// is printed only with --show (for a synthetic file such as the trap set).
@@ -40,6 +49,10 @@ struct PolishEvalMain {
         let app: String?
         let screen: Screen?
         let past: [String]?
+        /// The Style the user chose for this kind of app (`DictationStyle`); Formal when missing.
+        let writing: String?
+        /// A texting style file, relative to the input file.
+        let style: String?
         /// For acceptance rows (the site's demos): text the result must
         /// contain (exactly), and words or phrases it must not (any case, whole words).
         let must: [String]?
@@ -67,7 +80,7 @@ struct PolishEvalMain {
         var flags: Set<String> = []
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
-            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple"].contains(argument) { flags.insert(argument); continue }
+            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--raw-input"].contains(argument) { flags.insert(argument); continue }
             guard argument.hasPrefix("--"), !arguments.isEmpty else { usage() }
             options[argument] = arguments.removeFirst()
         }
@@ -118,7 +131,19 @@ struct PolishEvalMain {
             return FileHandle(forWritingAtPath: path)!
         }
 
+        let inputFolder = URL(fileURLWithPath: inputPath).deletingLastPathComponent()
+        var profiles: [String: PersonalStyleProfile] = [:]
+        func profile(_ path: String?, relative: Bool) -> PersonalStyleProfile? {
+            guard let path else { return nil }
+            let url = relative && !path.hasPrefix("/") ? inputFolder.appendingPathComponent(path) : URL(fileURLWithPath: path)
+            if let known = profiles[url.path] { return known }
+            guard let loaded = loadProfile(url) else { fail("cannot read the texting style \(url.path)") }
+            profiles[url.path] = loaded
+            return loaded
+        }
+        let defaultStyle = profile(options["--style"], relative: false)
         let pastLibrary = PastWritingLibrary(embedder: { embedder })
+        var formatting = PolishMetrics.Formatting(), texting = PolishMetrics.Texting()
         var perProfile: [String: (rules: PolishMetrics.Summary, final: PolishMetrics.Summary)] = [:]
         var raw = PolishMetrics.Summary(), rules = PolishMetrics.Summary()
         var unchecked = PolishMetrics.Summary(), final = PolishMetrics.Summary()
@@ -132,7 +157,14 @@ struct PolishEvalMain {
         for (index, row) in rows.enumerated() {
             let id = row.id ?? String(index)
             let target = row.target ?? ""
-            let input = RuleCleanup.clean(row.raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            let trimmed = row.raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            // What a refusal types: the rules' text, as in the app.
+            let ruled = SpokenEmoji.apply(RuleCleanup.clean(trimmed))
+            let input = flags.contains("--raw-input") && !ruled.isEmpty ? SpokenEmoji.apply(trimmed) : ruled
+            let kind = AppKindTable.kind(forBundleIdentifier: row.app)
+            let style = PersonalStyleHints.messagingKinds.contains(kind)
+                ? (profile(row.style, relative: true) ?? defaultStyle) : nil
+            let hint = PersonalStyleHints.hint(for: kind, dictation: input, profile: style, embedder: embedder)
             let profileID = PolishProfiles.id(forBundleIdentifier: row.app)
             let profile = PolishProfiles.profile(forBundleIdentifier: row.app)
 
@@ -151,7 +183,11 @@ struct PolishEvalMain {
                     rowsWithScreen += 1
                 }
             }
-            if !flags.contains("--no-past"), let past = row.past, !past.isEmpty {
+            if let hint {
+                context.writerNote = hint.description
+                context.ownWriting = hint.examples
+                rowsWithPast += 1
+            } else if !flags.contains("--no-past"), let past = row.past, !past.isEmpty {
                 let candidates = past.prefix(PastWriting.maxCandidates).enumerated()
                     .map { PastWriting.Candidate(id: "\(id)-\($0.offset)-\($0.element.count)", text: $0.element) }
                 pastLibrary.warm(Array(candidates))
@@ -189,10 +225,16 @@ struct PolishEvalMain {
                 }
             }
             let reply = rescoring ? replies[0] : PolishPrompt.joinReplies(pieces: pieces, replies: replies)
-            let result = input.isEmpty || failed
-                ? PolishStep.Result(text: input, outcome: .skipped(failed ? .failed : .nothing), protected: [])
+            let polished = input.isEmpty || failed
+                ? PolishStep.Result(text: ruled, outcome: .skipped(failed ? .failed : .nothing), protected: [])
                 : PolishStep.finish(input: input, reply: reply, protectedTexts: [], inputProtected: [],
                                     keepsCode: profile.showsCode)
+            // A refusal types the rules' text, whatever the model was given.
+            let typed = polished.outcome == .polished ? polished.text : ruled
+            let styled = StyleStep.apply(ReplacementRules.Output(text: typed, protected: []), kind: kind,
+                                         chosen: row.writing.flatMap(DictationStyle.init(rawValue:)) ?? .formal,
+                                         hint: hint, dictionary: glossary)
+            let result = PolishStep.Result(text: styled.text, outcome: polished.outcome, protected: [])
             let milliseconds = DictationTimings.milliseconds(since: started)
             let words = PolishText.words(row.raw).count
             latencies[words <= 20 ? "s" : words <= 80 ? "m" : "l", default: []].append(milliseconds)
@@ -207,6 +249,8 @@ struct PolishEvalMain {
             _ = entry.rules.add(raw: row.raw, hypothesis: input, target: target, glossary: glossaryWords)
             _ = entry.final.add(raw: row.raw, hypothesis: result.text, target: target, glossary: glossaryWords)
             perProfile[profileID] = entry
+            formatting.add(hypothesis: result.text, target: target)
+            if PersonalStyleHints.messagingKinds.contains(kind) { texting.add(result.text) }
             let before = PolishText.words(input)
             wordsChanged += PolishMetrics.editOps(PolishText.words(result.text), before).distance
             inputWordCount += before.count
@@ -220,6 +264,7 @@ struct PolishEvalMain {
             if flags.contains("--show") {
                 print("--- \(id)  \(PolishStep.summary(result.outcome, milliseconds: milliseconds))\(rowFlags.isEmpty ? "" : "  flags: \(rowFlags.joined(separator: ","))")")
                 print("in:     \(input)\nreply:  \(reply)\nfinal:  \(result.text)\ntarget: \(target)")
+                if hint != nil { print("style:  \(styled.note); examples: \(context.ownWriting.joined(separator: " | "))") }
             }
             if let output {
                 let record: [String: Any] = [
@@ -238,6 +283,8 @@ struct PolishEvalMain {
         print(rules.line("rules"))
         print(unchecked.line("model reply"))
         print(final.line("polish (typed)"))
+        print(formatting.line("formatting (typed)"))
+        if texting.rows > 0 { print(texting.line("personal messages (typed)")) }
         for (id, entry) in perProfile.sorted(by: { $0.key < $1.key }) {
             print("-- profile \(id) (\(entry.final.rows) rows)")
             print(entry.rules.line("   rules"))
@@ -356,6 +403,15 @@ struct PolishEvalMain {
         return status == 0 ? Double(info.ri_lifetime_max_phys_footprint) / 1_048_576 : 0
     }
 
+    /// The app's `style.json` ({"version", "profile"}) or a bare profile.
+    static func loadProfile(_ url: URL) -> PersonalStyleProfile? {
+        struct Stored: Decodable { let profile: PersonalStyleProfile }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode(Stored.self, from: data))?.profile ?? (try? decoder.decode(PersonalStyleProfile.self, from: data))
+    }
+
     static func readRows(_ path: String) -> [Row] {
         guard let data = FileManager.default.contents(atPath: path), let text = String(data: data, encoding: .utf8) else {
             fail("cannot read \(path)")
@@ -369,7 +425,7 @@ struct PolishEvalMain {
     }
 
     static func usage() -> Never {
-        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--no-draft] [--no-screen] [--no-past] [--show]")
+        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--raw-input] [--no-draft] [--no-screen] [--no-past] [--show]")
     }
 
     static func fail(_ message: String) -> Never {
