@@ -53,15 +53,26 @@ struct PolishEvalMain {
         let writing: String?
         /// A texting style file, relative to the input file.
         let style: String?
-        /// For acceptance rows (the site's demos): text the result must
+        /// For acceptance rows (the site's demos and traps): text the result must
         /// contain (exactly), and words or phrases it must not (any case, whole words).
         let must: [String]?
         let must_not: [String]?
+        /// Text the result must contain, any case.
+        let must_ci: [String]?
+        /// Characters or text the result must not contain at all, exactly (",", "\u{2014}").
+        let never: [String]?
+        /// The result must start with a capital letter.
+        let capital: Bool?
+
+        var isAcceptance: Bool { must != nil || must_not != nil || must_ci != nil || never != nil || capital != nil }
     }
 
     /// The acceptance check of one row: what is missing and what is there that must not be.
     static func acceptance(_ text: String, _ row: Row) -> [String] {
         var problems = (row.must ?? []).filter { !text.contains($0) }.map { "missing \"\($0)\"" }
+        problems += (row.must_ci ?? []).filter { text.range(of: $0, options: .caseInsensitive) == nil }.map { "missing \"\($0)\"" }
+        problems += (row.never ?? []).filter { text.contains($0) }.map { "has \"\($0)\"" }
+        if row.capital == true, text.first?.isUppercase != true { problems.append("no capital first letter") }
         // Punctuation does not save a phrase that must go ("no, sorry" is "no sorry").
         let bare = text.replacingOccurrences(of: "[,.;:!?\u{2014}-]+", with: " ", options: .regularExpression)
             .replacingOccurrences(of: " +", with: " ", options: .regularExpression)
@@ -228,7 +239,7 @@ struct PolishEvalMain {
             let polished = input.isEmpty || failed
                 ? PolishStep.Result(text: ruled, outcome: .skipped(failed ? .failed : .nothing), protected: [])
                 : PolishStep.finish(input: input, reply: reply, protectedTexts: [], inputProtected: [],
-                                    keepsCode: profile.showsCode)
+                                    keepsCode: profile.showsCode, dictionary: glossary, chat: PolishStep.isChat(kind))
             // A refusal types the rules' text, whatever the model was given.
             let typed = polished.outcome == .polished ? polished.text : ruled
             let styled = StyleStep.apply(ReplacementRules.Output(text: typed, protected: []), kind: kind,
@@ -255,7 +266,7 @@ struct PolishEvalMain {
             wordsChanged += PolishMetrics.editOps(PolishText.words(result.text), before).distance
             inputWordCount += before.count
 
-            if row.must != nil || row.must_not != nil {
+            if row.isAcceptance {
                 let problems = acceptance(result.text, row)
                 acceptanceRows += 1
                 if problems.isEmpty { accepted += 1 }

@@ -150,19 +150,27 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
 struct PersonalStyleHint: Equatable, Sendable {
     /// Plain English, for the prompt ("Writes in lowercase, ...").
     var description: String
-    /// Three to five of the user's own messages, most like this dictation first.
+    /// Four of the user's own messages: two most like this dictation in
+    /// meaning, then two most like it in form (`PersonalStyleRetrieval.forDictation`).
     var examples: [String]
 
-    // Deterministic switches: each is carried out by fixed code, not asked of the model.
+    // Deterministic switches, carried out by fixed code, not asked of the
+    // model. Each is a habit the fingerprint measured with confidence: true
+    // when the user nearly always does it, false when they nearly never do
+    // (then the opposite is applied), nil when the measurement cannot settle
+    // it. A settled switch wins over the Writing page's Style for that one
+    // habit; nil leaves it to the Style (`StyleStep`).
 
-    /// Lower-case sentence starts (Polish's `lowercaseStart`).
-    var lowercaseStart: Bool
-    /// No full stop at the very end (Polish's `dropFinalPeriod`).
-    var dropFinalPeriod: Bool
-    /// Write the pronoun "I" lower case ("i'm").
-    var lowercaseI: Bool
-    /// Write contractions without the apostrophe ("dont").
-    var dropApostrophes: Bool
+    /// Lower-case sentence starts; false: a capital at every sentence start.
+    var lowercaseStart: Bool?
+    /// No full stop at the very end; false: a full stop after a bare last word.
+    var dropFinalPeriod: Bool?
+    /// No commas (except between digits); false: commas as written, even after an opener.
+    var dropCommas: Bool?
+    /// The pronoun "I" lower case ("i'm"); false: always "I".
+    var lowercaseI: Bool?
+    /// Contractions without the apostrophe ("dont"); false: always with it ("don't").
+    var dropApostrophes: Bool?
     /// Phrases the user nearly always abbreviates ("right now" → "rn").
     var abbreviations: [PersonalStyleAbbreviation]
 }
@@ -185,33 +193,67 @@ enum PersonalStyleHints {
     /// How many examples go with a hint (Polish shows at most five).
     static let exampleCount = 4
 
-    // Thresholds for the switches. A switch turns on only when the user
-    // does the thing nearly always, so Jot never imposes a habit they only
-    // sometimes have.
-    static let lowercaseStartAt = 0.8
-    static let dropFinalPeriodAt = 0.1      // full stops on statements at most this often
-    static let lowercaseIAt = 0.8
-    static let dropApostrophesAt = 0.8
-    static let minimumUses = 20             // pronouns or contractions seen, for those two
+    // Thresholds for the switches. A habit is settled only when the user
+    // does it nearly always (at least `settledAt`) or nearly never (at most
+    // `settledNeverAt`), over at least `minimumUses` chances, so Jot never
+    // imposes a habit they only sometimes have, and the Writing page's Style
+    // decides the rest.
+    static let settledAt = 0.9
+    static let settledNeverAt = 0.1
+    static let minimumUses = 20             // pronouns, contractions, statements or messages seen
+    /// Commas are rarer than the other habits even for people who use them
+    /// (most short texts have no place for one), so "no commas" needs a
+    /// lower share, and messages long enough to have had a place for one.
+    static let dropCommasBelow = 0.04
+    static let commasMinimumMedianWords = 3.0
     static let emojiMessagesAtLeast = 0.02  // fewer emoji than this: none are usual
     static let emojiMinimumCount = 3
     static let abbreviationRateAt = 0.6
     static let abbreviationMinimumCount = 5
 
+    /// true at `settledAt` or more, false at `settledNeverAt` or less, nil in
+    /// between or with fewer than `minimumUses` chances.
+    static func settled(_ share: Double, uses: Int) -> Bool? {
+        guard uses >= minimumUses else { return nil }
+        if share >= settledAt { return true }
+        if share <= settledNeverAt { return false }
+        return nil
+    }
+
+    /// The switches the fingerprint settles (`PersonalStyleHint`).
+    static func switches(_ f: PersonalStyleFingerprint) -> (lowercaseStart: Bool?, dropFinalPeriod: Bool?, dropCommas: Bool?,
+                                                            lowercaseI: Bool?, dropApostrophes: Bool?) {
+        let statements = Int(((f.endsWithFullStop + f.endsBare) * Double(f.messageCount)).rounded())
+        var dropCommas: Bool?
+        if f.messageCount >= minimumUses {
+            if f.commaMessages < dropCommasBelow, f.medianWords >= commasMinimumMedianWords { dropCommas = true }
+            else if f.commaMessages >= settledAt { dropCommas = false }
+        }
+        let fullStops = settled(f.fullStopOnStatements, uses: statements)
+        return (lowercaseStart: settled(f.lowercaseStart, uses: f.messageCount),
+                dropFinalPeriod: fullStops.map { !$0 },
+                dropCommas: dropCommas,
+                lowercaseI: settled(f.lowercaseI, uses: f.pronounCount),
+                dropApostrophes: settled(f.apostropheFree, uses: f.contractionCount))
+    }
+
     static func hint(for kind: AppKind, dictation: String, profile: PersonalStyleProfile?,
                      embedder: (any SentenceEmbedder)? = nil) -> PersonalStyleHint? {
         guard messagingKinds.contains(kind), let profile else { return nil }
         let f = profile.fingerprint
+        let switches = switches(f)
         // No dictation, no examples: only the switches were asked for.
-        let examples = dictation.isEmpty ? [] : PersonalStyleRetrieval.mostSimilar(
-            to: dictation, in: profile.examples, count: exampleCount, embedder: embedder, embedding: profile.embedding)
+        let examples = dictation.isEmpty ? [] : PersonalStyleRetrieval.forDictation(
+            dictation, in: profile.examples, count: exampleCount, embedder: embedder, embedding: profile.embedding,
+            dropsCommas: switches.dropCommas == true)
         return PersonalStyleHint(
             description: profile.description,
             examples: examples.map(\.text),
-            lowercaseStart: f.lowercaseStart >= lowercaseStartAt,
-            dropFinalPeriod: f.fullStopOnStatements <= dropFinalPeriodAt,
-            lowercaseI: f.pronounCount >= minimumUses && f.lowercaseI >= lowercaseIAt,
-            dropApostrophes: f.contractionCount >= minimumUses && f.apostropheFree >= dropApostrophesAt,
+            lowercaseStart: switches.lowercaseStart,
+            dropFinalPeriod: switches.dropFinalPeriod,
+            dropCommas: switches.dropCommas,
+            lowercaseI: switches.lowercaseI,
+            dropApostrophes: switches.dropApostrophes,
             abbreviations: f.abbreviations.filter {
                 $0.expansion != nil && $0.count >= abbreviationMinimumCount && ($0.rate ?? 0) >= abbreviationRateAt
             })

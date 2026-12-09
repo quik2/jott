@@ -283,8 +283,9 @@ enum PersonalStyleFingerprinting {
     /// uses emoji rarely (😭, 💀); usually 6–12 words."
     static func describe(_ f: PersonalStyleFingerprint) -> String {
         var habits: [String] = []
-        let lowerI = f.pronounCount >= PersonalStyleHints.minimumUses && f.lowercaseI >= PersonalStyleHints.lowercaseIAt
-        if f.lowercaseStart >= PersonalStyleHints.lowercaseStartAt {
+        let switches = PersonalStyleHints.switches(f)
+        let lowerI = switches.lowercaseI == true
+        if switches.lowercaseStart == true {
             habits.append(lowerI ? "writes in lowercase, even \u{2018}i\u{2019}" : "writes in lowercase")
         } else if f.lowercaseStart >= 0.5 {
             habits.append("often starts messages in lowercase")
@@ -302,7 +303,7 @@ enum PersonalStyleFingerprinting {
         if f.contractionCount >= PersonalStyleHints.minimumUses && f.apostropheFree >= 0.6 {
             habits.append("leaves out apostrophes (dont, im)")
         }
-        if f.commaMessages <= 0.05 && f.medianWords >= 4 { habits.append("hardly uses commas") }
+        if switches.dropCommas == true { habits.append("hardly uses commas") }
         let abbreviations = f.abbreviations.filter { $0.count >= 3 && $0.count >= f.messageCount / 500 }.prefix(5)
         if !abbreviations.isEmpty {
             habits.append("uses " + abbreviations.map { "\u{2018}\($0.abbreviation)\u{2019}" }.joined(separator: ", "))

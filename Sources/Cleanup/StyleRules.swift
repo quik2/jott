@@ -32,6 +32,37 @@ struct SystemNameRecognizer: NameRecognizing {
 /// on-device, and it only ever changes punctuation and letter case: the words
 /// themselves are never added, dropped or reordered (`sameWords`).
 enum StyleRules {
+    /// What a Style does, one surface habit at a time. A `DictationStyle`
+    /// is one shape; a learned texting style overrides the dimensions it
+    /// measured with confidence (`StyleStep`).
+    struct Shape: Equatable {
+        enum Starts: Equatable { case asWritten, capital, lower }
+        enum FinalStop: Equatable { case asWritten, drop, add }
+        enum Commas: Equatable { case asWritten, dropOpeners, dropAll }
+
+        /// The first letter of each sentence.
+        var starts: Starts
+        /// A single full stop at the very end of the text.
+        var finalStop: FinalStop
+        /// `dropOpeners`: the comma after a one-word opener ("Hey, are").
+        /// `dropAll`: every comma, except between digits ("1,000", "6, 7").
+        var commas: Commas
+
+        init(starts: Starts = .asWritten, finalStop: FinalStop = .asWritten, commas: Commas = .asWritten) {
+            self.starts = starts
+            self.finalStop = finalStop
+            self.commas = commas
+        }
+
+        init(_ style: DictationStyle) {
+            switch style {
+            case .formal: self.init()
+            case .casual: self.init(finalStop: .drop, commas: .dropOpeners)
+            case .veryCasual: self.init(starts: .lower, finalStop: .drop, commas: .dropOpeners)
+            }
+        }
+    }
+
     /// One-word openers whose following comma the casual styles drop.
     static let openers: Set<String> = [
         "hey", "hi", "hello", "yeah", "yes", "yep", "no", "nope", "ok", "okay",
@@ -75,8 +106,20 @@ enum StyleRules {
         protected: [Range<Int>] = [],
         names: NameRecognizing = SystemNameRecognizer()
     ) -> ReplacementRules.Output {
+        styled(Shape(style), to: text, dictionary: dictionary, protected: protected, names: names)
+    }
+
+    /// `styled` for a shape: one Style, or a Style with the texting style's
+    /// measured habits in place of some of its dimensions.
+    static func styled(
+        _ shape: Shape,
+        to text: String,
+        dictionary: [String] = [],
+        protected: [Range<Int>] = [],
+        names: NameRecognizing = SystemNameRecognizer()
+    ) -> ReplacementRules.Output {
         let unchanged = ReplacementRules.Output(text: text, protected: protected)
-        guard style != .formal else { return unchanged }
+        guard shape != Shape() else { return unchanged }
         let chars = Array(text)
         guard !chars.isEmpty, protected.allSatisfy({ $0.lowerBound >= 0 && $0.upperBound <= chars.count }) else {
             return unchanged
@@ -85,14 +128,36 @@ enum StyleRules {
         // Offset -> replacement ("" deletes the character).
         var edits: [Int: String] = [:]
         let starts = sentenceStarts(in: chars)
+        // The Dictionary's words and phrases keep their own punctuation.
+        let dictionaryOffsets = shape.commas == .dropAll ? occurrences(of: dictionary, in: chars) : []
 
-        for start in starts {
-            guard let word = firstWord(in: chars, from: start) else { continue }
-            dropOpenerComma(chars, word: word, into: &edits)
+        switch shape.commas {
+        case .asWritten: break
+        case .dropOpeners:
+            for start in starts {
+                guard let word = firstWord(in: chars, from: start) else { continue }
+                dropOpenerComma(chars, word: word, into: &edits)
+            }
+        case .dropAll:
+            dropCommas(chars, keeping: dictionaryOffsets, into: &edits)
         }
-        dropFinalFullStop(chars, into: &edits)
+        switch shape.finalStop {
+        case .asWritten: break
+        case .drop: dropFinalFullStop(chars, into: &edits)
+        case .add: addFinalFullStop(chars, into: &edits)
+        }
 
-        if style == .veryCasual {
+        if shape.starts == .capital {
+            for start in starts {
+                guard let word = firstWord(in: chars, from: start) else { continue }
+                if restoreDictionaryCasing(chars, at: word.lowerBound, dictionary: dictionary, into: &edits) { continue }
+                let first = chars[word.lowerBound]
+                guard first.isLowercase, !keepsLowercase(Array(chars[word])) else { continue }
+                edits[word.lowerBound] = first.uppercased()
+            }
+        }
+
+        if shape.starts == .lower {
             var nameOffsets: [Range<Int>]?
             for start in starts {
                 guard let word = firstWord(in: chars, from: start) else { continue }
@@ -236,6 +301,48 @@ enum StyleRules {
 
     // MARK: - Casual
 
+    /// Every comma, except one between digits ("1,000", "6, 7 or 8": there
+    /// a missing comma would run the numbers together) or inside a
+    /// Dictionary word or phrase. A comma that leaves two spaces behind
+    /// takes nothing else with it: the words stay apart.
+    private static func dropCommas(_ chars: [Character], keeping: Set<Int>, into edits: inout [Int: String]) {
+        for (offset, character) in chars.enumerated() where character == "," && !keeping.contains(offset) {
+            let before = offset > 0 ? chars[offset - 1] : " "
+            var next = offset + 1
+            while next < chars.count, chars[next] == " " { next += 1 }
+            if before.isNumber, next < chars.count, chars[next].isNumber { continue }
+            // "a,b" with no space would join two words: keep a space.
+            let joins = offset > 0 && offset + 1 < chars.count && !chars[offset - 1].isWhitespace
+                && !chars[offset + 1].isWhitespace
+            edits[offset] = joins ? " " : ""
+        }
+    }
+
+    /// Offsets covered by the Dictionary's entries (any case, whole words).
+    private static func occurrences(of dictionary: [String], in chars: [Character]) -> Set<Int> {
+        var covered: Set<Int> = []
+        let lowered = chars.map { $0.lowercased() }
+        for entry in dictionary.map({ Array($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) })
+        where !entry.isEmpty && entry.count <= chars.count {
+            for start in 0...(chars.count - entry.count) {
+                guard (0..<entry.count).allSatisfy({ lowered[start + $0] == String(entry[$0]) }) else { continue }
+                if start > 0, chars[start - 1].isLetter || chars[start - 1].isNumber { continue }
+                let end = start + entry.count
+                if end < chars.count, chars[end].isLetter || chars[end].isNumber { continue }
+                covered.formUnion(start..<end)
+            }
+        }
+        return covered
+    }
+
+    /// A full stop after a last word that ends with a letter or digit (not
+    /// after "?", "!", an emoji, a bracket or a quote).
+    private static func addFinalFullStop(_ chars: [Character], into edits: inout [Int: String]) {
+        guard let last = chars.lastIndex(where: { !$0.isWhitespace }),
+              chars[last].isLetter || chars[last].isNumber else { return }
+        edits[last] = String(chars[last]) + "."
+    }
+
     private static func dropOpenerComma(_ chars: [Character], word: Range<Int>, into edits: inout [Int: String]) {
         guard word.count >= 2, chars[word.upperBound - 1] == "," else { return }
         let opener = String(chars[word.lowerBound..<(word.upperBound - 1)])
@@ -263,6 +370,14 @@ enum StyleRules {
         if token.filter(\.isUppercase).count >= 2 { return true }
         let string = String(token)
         return string.contains("@") || string.contains("://")
+    }
+
+    /// Left lower case at a sentence start by a capitalising shape: words
+    /// with a capital inside ("iPhone"), addresses and handles.
+    private static func keepsLowercase(_ token: [Character]) -> Bool {
+        if token.dropFirst().contains(where: \.isUppercase) { return true }
+        let string = String(token)
+        return string.contains("@") || string.contains("://") || string.contains("www.")
     }
 
     /// A Dictionary word or phrase at the sentence start (any case) gets the

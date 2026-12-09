@@ -2235,7 +2235,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         } else if request != nil, case .cleanedUp = cleaned.outcome {
             request?.context.ownWriting = PastWritingLibrary.shared.examples(for: cleaned.finalTranscript, from: pastWriting)
         }
-        let polished = await polish(cleaned, request: request, replacements: replacements)
+        let polished = await polish(cleaned, request: request, replacements: replacements, kind: kind)
         let styleStart = DispatchTime.now()
         // Polish's result already has the replacements in it (it was given
         // the replaced text) and says where they are now.
@@ -2262,7 +2262,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private static func polish(
         _ processed: (finalTranscript: String, outcome: TranscriptProcessingOutcome),
         request: PolishEngine.Request?,
-        replacements: [DictionaryReplacement]
+        replacements: [DictionaryReplacement],
+        kind: AppKind
     ) async -> (result: PolishStep.Result, summary: String)? {
         guard let request, case .cleanedUp = processed.outcome else { return nil }
         let replaced = ReplacementRules.apply(replacements, to: processed.finalTranscript)
@@ -2285,7 +2286,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         switch await PolishEngine.shared.reply(to: input, request, deadline: deadline) {
         case .text(let reply):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
-                                       inputProtected: replaced.protected, keepsCode: request.keepsCode)
+                                       inputProtected: replaced.protected, keepsCode: request.keepsCode,
+                                       dictionary: request.glossary, chat: PolishStep.isChat(kind))
         case .skipped(let why):
             result = unchanged(.skipped(why))
         }
