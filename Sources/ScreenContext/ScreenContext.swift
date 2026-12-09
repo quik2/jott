@@ -356,13 +356,21 @@ enum ScreenContextPrompt {
     static let maxDraftCharacters = 400
     static let maxSelectionCharacters = 200
 
-    /// Nil when there is nothing to show.
-    static func hint(from context: ScreenContext) -> PolishPrompt.ScreenHint? {
+    /// The names on screen given to Polish (`ScreenContextTerms.terms`).
+    static let maxNames = 20
+    static let maxTitleCharacters = 120
+
+    /// Nil when there is nothing to show. `names`: the screen's terms.
+    static func hint(from context: ScreenContext, names: [String] = []) -> PolishPrompt.ScreenHint? {
+        let title = String(ScreenTextWalk.normalized(context.windowTitle ?? "").prefix(maxTitleCharacters))
         let conversation = tail(context.visibleText.joined(separator: "\n"), maxConversationCharacters)
         let draft = tail(ScreenTextWalk.normalized(context.draft), maxDraftCharacters)
         let selection = String(ScreenTextWalk.normalized(context.selection).prefix(maxSelectionCharacters))
-        guard !conversation.isEmpty || !draft.isEmpty || !selection.isEmpty else { return nil }
-        return PolishPrompt.ScreenHint(appName: context.appName ?? "", conversation: conversation,
+        let names = Array(names.prefix(maxNames))
+        guard !title.isEmpty || !names.isEmpty || !conversation.isEmpty || !draft.isEmpty || !selection.isEmpty else {
+            return nil
+        }
+        return PolishPrompt.ScreenHint(windowTitle: title, names: names, conversation: conversation,
                                        draft: draft, selection: selection)
     }
 

@@ -224,7 +224,7 @@ enum PersonalStyleTests {
                                            embedding: nil, examples: [])
         let hint = PersonalStyleHints.hint(for: .personal, dictation: "see you soon", profile: profile)!
         TestSupport.expect(hint.lowercaseStart && hint.dropFinalPeriod && hint.lowercaseI && hint.dropApostrophes, "all switches on")
-        TestSupport.expectEqual(Set(hint.allowedEmojis), ["\u{1F62D}", "\u{1F480}"])
+        TestSupport.expectEqual(Set(PersonalStyleHints.usualEmojis(f)), ["\u{1F62D}", "\u{1F480}"])
         TestSupport.expect(hint.abbreviations.contains { $0.abbreviation == "rn" }, "rn is a habit")
         TestSupport.expect(!hint.abbreviations.contains { $0.abbreviation == "lol" }, "lol has no phrase to replace")
     }
@@ -252,7 +252,7 @@ enum PersonalStyleTests {
                                            embedding: nil, examples: [])
         let hint = PersonalStyleHints.hint(for: .personal, dictation: "x", profile: profile)!
         TestSupport.expect(!hint.lowercaseStart && !hint.dropFinalPeriod && !hint.lowercaseI && !hint.dropApostrophes, "all switches off")
-        TestSupport.expect(hint.allowedEmojis.isEmpty && hint.abbreviations.isEmpty, "nothing allowed or abbreviated")
+        TestSupport.expect(PersonalStyleHints.usualEmojis(f).isEmpty && hint.abbreviations.isEmpty, "no usual emoji, nothing abbreviated")
     }
 
     private static func fingerprintOfAnEmojiTexter() {
@@ -271,7 +271,7 @@ enum PersonalStyleTests {
         TestSupport.expect(f.topEmojis.count <= PersonalStyleFingerprinting.topEmojiCount, "at most twelve")
         let description = PersonalStyleFingerprinting.describe(f)
         TestSupport.expect(description.contains("uses emoji often (\u{1F525}, \u{1F60D}, "), description)
-        TestSupport.expectEqual(PersonalStyleHints.allowedEmojis(f).first, "\u{1F525}")
+        TestSupport.expectEqual(PersonalStyleHints.usualEmojis(f).first, "\u{1F525}")
     }
 
     private static func splitsLengthsAndCommas() {
@@ -448,7 +448,7 @@ enum PersonalStyleTests {
         func hint(_ abbreviations: [(String, String?, Int)], lowercaseI: Bool = false, dropApostrophes: Bool = false,
                   lowercaseStart: Bool = true) -> PersonalStyleHint {
             PersonalStyleHint(description: "", examples: [], lowercaseStart: lowercaseStart, dropFinalPeriod: true,
-                              allowedEmojis: [], lowercaseI: lowercaseI, dropApostrophes: dropApostrophes,
+                              lowercaseI: lowercaseI, dropApostrophes: dropApostrophes,
                               abbreviations: abbreviations.map { PersonalStyleAbbreviation(abbreviation: $0.0, count: $0.2, expansion: $0.1, rate: 0.9) })
         }
         let habits = hint([("rn", "right now", 30), ("idk", "i don't know", 9), ("u", "you", 40), ("ty", "thank you", 6),
@@ -478,7 +478,7 @@ enum PersonalStyleTests {
     static func habits(_ abbreviations: [(String, String)] = [], lowercaseStart: Bool = false, dropFinalPeriod: Bool = false,
                        lowercaseI: Bool = false, dropApostrophes: Bool = false) -> PersonalStyleHint {
         PersonalStyleHint(description: "Writes in lowercase.", examples: ["omw"], lowercaseStart: lowercaseStart,
-                          dropFinalPeriod: dropFinalPeriod, allowedEmojis: [], lowercaseI: lowercaseI,
+                          dropFinalPeriod: dropFinalPeriod, lowercaseI: lowercaseI,
                           dropApostrophes: dropApostrophes,
                           abbreviations: abbreviations.map { PersonalStyleAbbreviation(abbreviation: $0.0, count: 20, expansion: $0.1, rate: 0.9) })
     }
@@ -492,7 +492,7 @@ enum PersonalStyleTests {
         // and the edits before it (shorter "rn") do not shift it off.
         let replaced = ReplacementRules.apply([DictionaryReplacement(heard: "my address", written: "1 Right Now Lane (I'm in Flat 2)")],
                                               to: "Right now I'm at my address. I don't know.")
-        let out = StyleStep.apply(replaced, kind: .personal, chosen: .formal, profile: nil, hint: everything,
+        let out = StyleStep.apply(replaced, kind: .personal, chosen: .formal, hint: everything,
                                   dictionary: [], names: NoNames())
         TestSupport.expectEqual(out.text, "rn im at 1 Right Now Lane (I'm in Flat 2). idk")
         // The Dictionary's words, any case, whole words only.
@@ -552,7 +552,7 @@ enum PersonalStyleTests {
     private static func pipelineHintOnlyForMessaging() {
         let text = ReplacementRules.Output(text: "I'm busy right now, I don't know.", protected: [])
         for kind in AppKind.allCases {
-            let out = StyleStep.apply(text, kind: kind, chosen: .formal, profile: nil, hint: everything, dictionary: [],
+            let out = StyleStep.apply(text, kind: kind, chosen: .formal, hint: everything, dictionary: [],
                                       names: NoNames())
             if kind == .personal {
                 TestSupport.expectEqual(out.text, "im busy rn, idk")
@@ -572,16 +572,16 @@ enum PersonalStyleTests {
         // does not know, and lower-case it.
         let hint = habits(lowercaseStart: true, dropFinalPeriod: true, dropApostrophes: true)
         let text = ReplacementRules.Output(text: "I'm here. Don't wait.", protected: [])
-        let out = StyleStep.apply(text, kind: .personal, chosen: .formal, profile: nil, hint: hint, dictionary: [], names: NoNames())
+        let out = StyleStep.apply(text, kind: .personal, chosen: .formal, hint: hint, dictionary: [], names: NoNames())
         TestSupport.expectEqual(out.text, "Im here. dont wait")
         let switchesFirst = StyleRules.apply(.veryCasual, to: PersonalStyleSwitches.apply(text.text, hint: hint), names: NoNames())
         TestSupport.expectEqual(switchesFirst, "im here. dont wait")
         // After Polish too: Polish's result goes through Style, then the switches.
-        let polished = PolishStep.finish(input: "I'm here right now", reply: "I'm here right now.", glossary: [],
-                                         protectedTexts: [], inputProtected: [], level: .light)
+        let polished = PolishStep.finish(input: "I'm here right now", reply: "I'm here right now.",
+                                         protectedTexts: [], inputProtected: [])
         TestSupport.expectEqual(polished.outcome, .polished)
         let afterPolish = StyleStep.apply(ReplacementRules.Output(text: polished.text, protected: polished.protected),
-                                          kind: .personal, chosen: .formal, profile: PolishProfiles.defaults["personal"],
+                                          kind: .personal, chosen: .formal,
                                           hint: everything, dictionary: [], names: NoNames())
         TestSupport.expectEqual(afterPolish.text, "im here rn")
     }
@@ -591,40 +591,37 @@ enum PersonalStyleTests {
         // style makes the Style more casual on its own.
         let hint = habits([("rn", "right now")], dropFinalPeriod: true, lowercaseI: true)
         let text = ReplacementRules.Output(text: "Hey, I'm busy right now.", protected: [])
-        let out = StyleStep.apply(text, kind: .personal, chosen: .formal, profile: nil, hint: hint, dictionary: [], names: NoNames())
+        let out = StyleStep.apply(text, kind: .personal, chosen: .formal, hint: hint, dictionary: [], names: NoNames())
         TestSupport.expectEqual(out.text, "Hey i'm busy rn")
         TestSupport.expectEqual(out.style, .casual)
         // Never less casual than chosen.
-        let chosenVeryCasual = StyleStep.apply(text, kind: .personal, chosen: .veryCasual, profile: nil, hint: hint,
+        let chosenVeryCasual = StyleStep.apply(text, kind: .personal, chosen: .veryCasual, hint: hint,
                                                dictionary: [], names: NoNames())
         TestSupport.expectEqual(chosenVeryCasual.style, .veryCasual)
         TestSupport.expectEqual(chosenVeryCasual.text, "hey i'm busy rn")
         // With nothing learned, Polish off: exactly the Style the user chose.
-        let none = StyleStep.apply(text, kind: .personal, chosen: .formal, profile: nil, hint: nil, dictionary: [], names: NoNames())
+        let none = StyleStep.apply(text, kind: .personal, chosen: .formal, hint: nil, dictionary: [], names: NoNames())
         TestSupport.expectEqual(none.text, text.text)
         TestSupport.expectEqual(none.note, "personal formal")
     }
 
     private static func pipelineOtherAppsUnchanged() {
-        // For every other kind of app, with or without Polish's profile, any
-        // Style and a replacement in the text, the result is byte for byte
-        // what Jot typed before the texting style: Style alone.
+        // For every other kind of app, any Style and a replacement in the
+        // text, the result is byte for byte what Jot typed before the
+        // texting style: Style alone.
         let replacements = [DictionaryReplacement(heard: "my address", written: "1 Right Now Lane, I'm in Flat 2.")]
         let dictionary = ["Don't Panic"]
         let texts = ["Hey, I'm at my address right now.", "Don't Panic is good. I don't know!", "ok, thank you, see you"]
         for kind in AppKind.allCases where kind != .personal {
             for chosen in DictationStyle.allCases {
-                for profile in [nil, PolishProfiles.defaults[kind.rawValue], PolishProfiles.defaults["terminal"]] {
-                    for text in texts {
-                        let replaced = ReplacementRules.apply(replacements, to: text)
-                        let style = profile.map { PolishProfiles.combined(chosen, $0) } ?? chosen
-                        let before = StyleRules.apply(style, to: replaced.text, dictionary: dictionary,
-                                                      protected: replaced.protected, names: NoNames())
-                        let now = StyleStep.apply(replaced, kind: kind, chosen: chosen, profile: profile, hint: everything,
-                                                  dictionary: dictionary, names: NoNames())
-                        TestSupport.expectEqual(Array(now.text.utf8), Array(before.utf8))
-                        TestSupport.expectEqual(now.note, "\(kind.rawValue) \(style.rawValue)")
-                    }
+                for text in texts {
+                    let replaced = ReplacementRules.apply(replacements, to: text)
+                    let before = StyleRules.apply(chosen, to: replaced.text, dictionary: dictionary,
+                                                  protected: replaced.protected, names: NoNames())
+                    let now = StyleStep.apply(replaced, kind: kind, chosen: chosen, hint: everything,
+                                              dictionary: dictionary, names: NoNames())
+                    TestSupport.expectEqual(Array(now.text.utf8), Array(before.utf8))
+                    TestSupport.expectEqual(now.note, "\(kind.rawValue) \(chosen.rawValue)")
                 }
             }
         }

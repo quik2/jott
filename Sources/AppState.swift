@@ -838,6 +838,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             )
             pipelineHistory = []
             sessionScreenWords = [:]
+            PastWritingLibrary.shared.clear()
         } catch {
             errorMessage = "Unable to clear run history: \(error.localizedDescription)"
         }
@@ -887,8 +888,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // The same Polish and texting style as a dictation into the row's app.
         // The model warms up while Whisper runs.
         let polishRequest = PolishController.shared.request(glossary: JotVocabulary.words(in: vocabulary),
-                                                            bundleIdentifier: item.targetApp?.bundleIdentifier)
+                                                            bundleIdentifier: item.targetApp?.bundleIdentifier,
+                                                            appName: item.targetApp?.name)
         if let polishRequest { PolishEngine.shared.warm(polishRequest) }
+        // The row's own text is not something the user wrote before it.
+        let pastWriting = polishRequest == nil ? []
+            : pastWritingCandidates(for: item.targetApp?.bundleIdentifier, excluding: item.id)
 
         let transcription: WhisperTranscription
         do {
@@ -912,7 +917,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
             vocabulary: vocabulary,
             replacements: replacements,
             polishRequest: polishRequest,
-            textingStyle: PersonalStyleLibrary.shared
+            textingStyle: PersonalStyleLibrary.shared,
+            pastWriting: pastWriting
         )
         var timings = DictationTimings(transcription: transcription, rulesMs: result.rulesMs)
         timings.polish = result.polish
@@ -1874,6 +1880,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
            PersonalStyleHints.messagingKinds.contains(AppKindTable.kind(forBundleIdentifier: recordingTargetApp?.bundleIdentifier)) {
             DispatchQueue.global(qos: .utility).async { PersonalStyleLibrary.shared.warm() }
         }
+        // And the texts typed into this app before are embedded (once each,
+        // kept in memory), so picking the ones Polish sees takes milliseconds.
+        if polishWarming {
+            let candidates = pastWritingCandidates(for: recordingTargetApp?.bundleIdentifier)
+            if !candidates.isEmpty {
+                DispatchQueue.global(qos: .utility).async { PastWritingLibrary.shared.warm(candidates) }
+            }
+        }
         #if JOT_ACCEPTANCE
         JotAcceptance.log("recording_started", [
             "mode": (activeRecordingTriggerMode ?? triggerMode).rawValue,
@@ -2197,7 +2211,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         vocabulary: String,
         replacements: [DictionaryReplacement],
         polishRequest: PolishEngine.Request?,
-        textingStyle: any PersonalStyleProviding
+        textingStyle: any PersonalStyleProviding,
+        pastWriting: [PastWriting.Candidate] = []
     ) async -> FinishedText {
         let rulesStart = DispatchTime.now()
         let cleaned = processTranscript(transcript, macros: macros)
@@ -2209,13 +2224,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let kind = AppKindTable.kind(forBundleIdentifier: targetApp?.bundleIdentifier)
         // The texting style, asked once per dictation (nil unless a messaging
         // app and a style is learned). With Polish on it brings the user's
-        // own messages most like this one and the emoji they use; with it
-        // off, only the switches, and the sentence embedding is not loaded.
+        // own messages most like this one; with it off, only the switches,
+        // and the sentence embedding is not loaded. Without it, Polish sees
+        // the texts Jot typed into this app before that are most like this one.
         var request = polishRequest
         let hint = textingStyle.styleHint(for: kind, dictation: request == nil ? "" : cleaned.finalTranscript)
         if let hint {
-            request?.style = PolishPrompt.StyleHint(description: hint.description, examples: hint.examples)
-            request?.allowedEmoji = Set(hint.allowedEmojis)
+            request?.context.writerNote = hint.description
+            request?.context.ownWriting = hint.examples
+        } else if request != nil, case .cleanedUp = cleaned.outcome {
+            request?.context.ownWriting = PastWritingLibrary.shared.examples(for: cleaned.finalTranscript, from: pastWriting)
         }
         let polished = await polish(cleaned, request: request, replacements: replacements)
         let styleStart = DispatchTime.now()
@@ -2225,10 +2243,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             ?? ReplacementRules.apply(replacements, to: cleaned.finalTranscript)
         // Style runs after Polish: it must see the final punctuation (the
         // model adds full stops that Casual then takes away, never the other
-        // way round). Polish's profile and the texting style can make it more
-        // casual, never less. The texting style's switches come last.
-        let styled = StyleStep.apply(replaced, kind: kind, chosen: styles[kind] ?? .formal,
-                                     profile: request?.profile, hint: hint,
+        // way round). The texting style can make it more casual, never less,
+        // and its switches come last.
+        let styled = StyleStep.apply(replaced, kind: kind, chosen: styles[kind] ?? .formal, hint: hint,
                                      dictionary: JotVocabulary.words(in: vocabulary))
         return FinishedText(finalTranscript: styled.text, outcome: cleaned.outcome,
                             rulesMs: rulesMs + DictationTimings.milliseconds(since: styleStart),
@@ -2236,8 +2253,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// The optional Polish step, between the replacements and Style: the
-    /// model rewrites the replaced text, the projection and the guard decide
-    /// what of it may be typed (`PolishStep.finish`). Nil when Polish is off
+    /// model rewrites the replaced text and the guard refuses a broken reply
+    /// (`PolishStep.finish`). Nil when Polish is off
     /// or has no model, or for a voice macro or "nothing heard": then nothing
     /// differs from a Jot without Polish. Otherwise the result is the rewrite
     /// or, when it is refused or late, the replaced text unchanged, with a
@@ -2249,15 +2266,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     ) async -> (result: PolishStep.Result, summary: String)? {
         guard let request, case .cleanedUp = processed.outcome else { return nil }
         let replaced = ReplacementRules.apply(replacements, to: processed.finalTranscript)
-        if request.profile.editLevel == .none {
-            let result = PolishStep.Result(text: replaced.text, outcome: .skipped(.rulesOnly), protected: replaced.protected)
-            return (result, PolishStep.summary(result.outcome, milliseconds: 0))
-        }
         let input = replaced.text
         let characters = Array(input)
         let protectedTexts = replaced.protected.map { String(characters[$0]) }
         let started = DispatchTime.now()
-        var seconds = PolishStep.deadline(words: PolishText.words(input).count, perWord: request.deadlinePerWord)
+        var seconds = PolishStep.deadline(words: PolishText.words(input).count, large: request.isLarge)
         #if JOT_ACCEPTANCE
         if let forced = PolishController.acceptanceDeadlineValue { seconds = forced }
         #endif
@@ -2271,10 +2284,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let result: PolishStep.Result
         switch await PolishEngine.shared.reply(to: input, request, deadline: deadline) {
         case .text(let reply):
-            result = PolishStep.finish(input: input, reply: reply, glossary: request.projectionGlossary,
-                                       protectedTexts: protectedTexts, inputProtected: replaced.protected,
-                                       level: request.profile.editLevel == .full ? .full : .light,
-                                       allowedEmoji: request.allowedEmoji)
+            result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
+                                       inputProtected: replaced.protected, keepsCode: request.keepsCode)
         case .skipped(let why):
             result = unchanged(.skipped(why))
         }
@@ -2332,6 +2343,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
             ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
             ownBundleIdentifier: Bundle.main.bundleIdentifier
         )
+    }
+
+    /// The texts Jot typed into this app before, newest first, for Polish's
+    /// "what they wrote here before" (`PastWriting`). Only what History
+    /// still keeps; never a voice macro's text, an error or "Nothing heard".
+    private func pastWritingCandidates(for bundleIdentifier: String?, excluding excluded: UUID? = nil) -> [PastWriting.Candidate] {
+        guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return [] }
+        return pipelineHistory.lazy
+            .filter { $0.id != excluded && $0.targetApp?.bundleIdentifier == bundleIdentifier
+                && $0.status.hasPrefix(TranscriptProcessingOutcome.cleanedUp.statusMessage()) }
+            .prefix(PastWriting.maxCandidates)
+            .map { PastWriting.Candidate(id: $0.id.uuidString, text: $0.cleanedTranscript) }
     }
 
     /// Leaves recording for transcribing and makes a new dictation the owner.
@@ -2441,8 +2464,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // counts from here, when the recording was handed over.
         let polishGlossary = JotVocabulary.words(in: vocabulary)
         let polishRequest = MainActor.assumeIsolated {
-            PolishController.shared.request(glossary: polishGlossary, bundleIdentifier: targetApp?.bundleIdentifier)
+            PolishController.shared.request(glossary: polishGlossary, bundleIdentifier: targetApp?.bundleIdentifier,
+                                            appName: targetApp?.name)
         }
+        let pastWriting = polishRequest == nil ? [] : pastWritingCandidates(for: targetApp?.bundleIdentifier)
         // The texting style answers off the main thread, once the text is known.
         let textingStyle = PersonalStyleLibrary.shared
 
@@ -2459,8 +2484,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     ScreenContextTerms.terms(in: $0, excluding: JotVocabulary.words(in: vocabulary))
                 } ?? []
                 if let screenContext {
-                    polishRequest?.screen = ScreenContextPrompt.hint(from: screenContext)
-                    polishRequest?.screenTerms = screenTerms
+                    polishRequest?.context.screen = ScreenContextPrompt.hint(from: screenContext, names: screenTerms)
                 }
                 let transcription = try await LocalWhisperEngine.shared.transcribe(
                     fileURL: transcriptionFileURL,
@@ -2480,7 +2504,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     vocabulary: vocabulary,
                     replacements: replacements,
                     polishRequest: polishRequest,
-                    textingStyle: textingStyle
+                    textingStyle: textingStyle,
+                    pastWriting: pastWriting
                 )
                 try Task.checkCancellation()
                 // "rules" stays the fixed rules, replacements and Style, as before Polish.

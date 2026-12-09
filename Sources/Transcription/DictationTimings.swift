@@ -12,7 +12,7 @@ struct DictationTimings: Equatable {
     var rulesMs: Double
     var pasteMs: Double?
     /// What Polish did and how long it took, e.g. "polish 412 ms" or
-    /// "polish fell back (negation added) 380 ms" (`PolishStep.summary`);
+    /// "polish fell back (answered) 380 ms" (`PolishStep.summary`);
     /// nil when Polish is off or has no model.
     var polish: String?
     /// Which kind of app and style were applied, e.g. "personal casual".

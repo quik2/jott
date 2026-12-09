@@ -41,23 +41,26 @@ A change that breaks one of these is wrong, however small.
   the cursor and selection. Never Jot itself, never the password managers in
   `ScreenContextPolicy.deniedBundleIdentifiers`, never a secure field (nothing
   at all while one is focused). It is used for that dictation only (names in
-  Whisper's prompt after the Dictionary's, a plain-text reference block and
-  extra glossary terms for Polish) and never written to history (the legacy
+  Whisper's prompt after the Dictionary's, and the title, names and text in
+  Polish's plain-text context block) and never written to history (the legacy
   `context*` columns stay empty), logs (sizes and times only), disk or the
   acceptance event log. Nothing else reads other apps' windows, and the
   kind of app is still chosen by bundle identifier only.
-- **The rules always run; the model only polishes, through the checks.**
-  `RuleCleanup`, `ReplacementRules` and `StyleRules` are deterministic, tested
-  and always applied. The optional Polish step (`Sources/Polish/`, Gemma 4
-  through llama.cpp in-process) may change the rule-cleaned text only through
-  `PolishProjection` (edits only) and `PolishGuard` (no new or dropped
-  negation, contrast or content; bounded length; answers refused). On any
-  refusal, error or missed deadline the rule-cleaned text is typed unchanged.
-  Never let a model's output reach the user around those two, never give the
-  model network access, and treat its output as untrusted data. After Style,
-  for personal messages with a learned texting style, `PersonalStyleSwitches`
-  applies the user's measured spellings (`StyleStep`); it is fixed code and
-  leaves replacements' text and Dictionary words alone.
+- **The rules always run; the model rewrites, and only a broken reply is
+  refused.** `RuleCleanup`, `ReplacementRules` and `StyleRules` are
+  deterministic, tested and always applied. The optional Polish step
+  (`Sources/Polish/`, Gemma 4 through llama.cpp in-process) gets the
+  rule-cleaned text and the context (the app, what is on screen, the user's
+  past texts in that app) and writes what the user meant to type. Its reply
+  is typed as written unless `PolishGuard` finds it broken (empty, an answer
+  instead of a rewrite, runaway length, a Dictionary replacement lost); on
+  any refusal, error or missed deadline the rule-cleaned text is typed
+  unchanged. Never give the model network access, never log its input or
+  output, and treat its output as untrusted data (no part of it is executed).
+  After Style, for personal messages with a learned texting style,
+  `PersonalStyleSwitches` applies the user's measured spellings
+  (`StyleStep`); it is fixed code and leaves replacements' text and
+  Dictionary words alone.
 - **No account, key or server.**
 - **No user content in logs, tests or fixtures.** No real audio, transcripts,
   clipboard contents or screenshots. Log timings and states, never text.
@@ -84,7 +87,8 @@ git diff --check
 make test                  # tests only
 make transcribe-test FILE=path.wav   # engine and rules on audio files
 make verify-engines        # whisper.cpp and llama.cpp share one ggml (part of make check)
-make polish-eval INPUT=file.jsonl    # the real Polish code over your own {"raw","target","app"} lines
+make polish-eval INPUT=file.jsonl    # the real Polish code over your own {"raw","target","app","screen","past"} lines
+make site-check            # the landing site's demos through the real Polish prompt: PASS/FAIL per row
 JotUI/build-preview.sh --run --screen home   # the window with sample data
 make pill-snapshots        # every pill state into build/pill-snapshots/
 make pill-preview          # the real pill panel with a control window (PILL_PREVIEW_SCRIPT=dir: scripted frames)
@@ -118,8 +122,9 @@ for the run.
 - `Sources/Cleanup/`: `RuleCleanup`, `Replacements`, `StyleRules`,
   `StyleStep` (Style, then the texting style's switches), `AppKindTable`.
 - `Sources/Polish/`: the optional Polish step. Pure and tested: `PolishText`,
-  `PolishProjection`, `PolishGuard`, `PolishPrompt`, `PolishStep`,
-  `PolishProfiles`, `PolishSettings`, `GPUGate`. App only: `PolishLlama`
+  `PolishGuard`, `PolishPrompt` (the brief, the examples, the context block),
+  `PolishPastWriting` (the user's past texts in the same app, from History),
+  `PolishStep`, `PolishProfiles`, `PolishSettings`, `GPUGate`. App only: `PolishLlama`
   (llama.cpp; the only file importing `CLlama`) and
   `PolishService` (the engine queue, the setting, the download through the
   helper). `Tools/PolishEval/` measures it; `Tools/Engines/` builds both

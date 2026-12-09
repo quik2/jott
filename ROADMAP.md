@@ -4,8 +4,8 @@ What is known to be imperfect, what could come next, and what still needs
 trying on more Macs. Anything here is open for a pull request; if it changes
 behaviour, open an issue first so the approach can be agreed. Every item must
 keep the rules in [`CONTRIBUTING.md`](CONTRIBUTING.md): on-device only, no
-new permissions, the rules always run, and a model may only polish their
-result through the projection and the meaning guard.
+new permissions, the rules always run, and a model's reply is typed only
+when the guard finds it is not broken.
 
 ## Known limits
 
@@ -35,16 +35,21 @@ result through the projection and the meaning guard.
   browser's address, which Jot does not do.
 - **Self-corrections are typed as said, unless Polish applies them.** The
   rules leave "Tuesday, no wait, Wednesday" alone; they cannot tell a
-  correction from a sentence. Polish (E4B) applies an explicit correction when
-  the guard can see it is one, but never one that drops a negation.
+  correction from a sentence. Polish applies them.
+- **Polish sometimes rewords.** It is briefed to keep the user's words and
+  is judged against a commercial app's output, but it occasionally swaps a
+  word or drops a short phrase; nothing checks meaning any more, by choice
+  (an occasional over-edit was preferred to edits never made).
 - **Polish is measured on one person's dictations.** Its numbers (docs/DESIGN.md,
-  "Polish") come from 300 held-out dictations of one English speaker and 18
-  synthetic traps. Max (Gemma 4 12B) is slower and was not measured on the
-  full set.
-- **Polish's Dictionary rule is strict.** A word becomes a Dictionary term only
-  when it sounds or is spelled like it, so some real mis-hearings ("chachi
-  PT" for ChatGPT) are left as heard rather than risk "what not" becoming
-  "Notion".
+  "Polish") come from 200 held-out dictations of one English speaker, mostly
+  into AI assistants and a browser, against a commercial app's output, and
+  the site's demos (`make site-check`). Texting, email and work chat had too
+  few reference dictations to measure on their own.
+- **E4B often leaves a spoken correction in.** "6:15, no wait, 6:30" can come
+  through as said; Max (Gemma 4 12B) applies them, at about three times the
+  time.
+- **Lists and mentions are plain text.** Jot pastes characters, so a list or
+  an "@Name" in Slack is text, not Slack's own list or mention.
 - **Some settings have no control in the window.** These still work with
   their stored values: voice macros, pressing Enter after a dictation, sound
   volume, keeping dictations in clipboard history, muting audio while

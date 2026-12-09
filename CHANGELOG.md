@@ -79,28 +79,27 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 ### Polish
 
 - An optional step after the rules: Polish lets an AI model that runs on the
-  Mac (Gemma 4 E4B through llama.cpp, in the app's own process) fix
-  punctuation, remove filler and apply explicit self-corrections. Settings >
-  Polish: Off, On or Max (Gemma 4 12B, on Macs with 32 GB of memory). It is
-  on for new installs but does nothing until you click Download (4.7 GB; Max
-  7.5 GB); until then Jot works exactly as before.
-- How Polish writes depends on where the text goes, from the app's bundle
-  identifier only: casual for personal messages (no capital at the start, no
-  final full stop), as little as possible for AI assistants, code editors
-  and terminals (a new "AI and code" kind of app, which takes "Everything
-  else"'s Style until you choose one), and a full clean-up for work chat,
-  email and documents. The profiles are stored as one setting with a version
-  number; there is no editor for them yet.
-- What the model writes never reaches you unchecked: an edit projection keeps
-  its punctuation, capitals and deletions of fillers and retracted words and
-  a short list of normalisations, and undoes any other rewording; a meaning
-  guard then throws the reply away for the rule-cleaned text if it adds or
-  drops a negation, a contrast or content, answers the dictation instead of
-  cleaning it, adds an emoji, or changes a Replacement. A Dictionary word is
-  never changed, and a word becomes a Dictionary term only when it sounds or
-  is spelled like it.
-- Polish has a deadline (1 s plus 12 ms a word after you let go, 25 ms for
-  Max, at most 5 s); a late reply is dropped and the rule-cleaned text typed. Whisper and
+  Mac (Gemma 4 E4B through llama.cpp, in the app's own process) write what
+  you meant to type. Settings > Polish: Off, On or Max (Gemma 4 12B, on Macs
+  with 32 GB of memory). It is on for new installs but does nothing until
+  you click Download (4.7 GB; Max 7.5 GB); until then Jot works exactly as
+  before.
+- The model is briefed like an editor and given the context of each
+  dictation: the app and the kind of place it is (a text to a friend, work
+  chat, an email, a prompt for an AI or code, a document), what is on screen
+  there (the window's title, names, the conversation, the field's draft),
+  the few texts you dictated into that app before that are most like this
+  one (from History, picked by on-device sentence similarity, never codes,
+  links or money), and your Dictionary. It fixes misheard names and words
+  from that context, drops fillers ("like", "you know", "I mean"…) and false
+  starts, applies your corrections, and punctuates, paragraphs and lists the
+  way the place calls for, in your words. For messaging apps with a learned
+  texting style, your own messages are shown instead.
+- Its reply is typed unless it is broken: empty, an answer to what you said
+  instead of your text, far longer or shorter than what you said, or a
+  Dictionary replacement changed. Then the rule-cleaned text is typed.
+- Polish has a deadline (1 s plus 12 ms a word from when it starts; 2 s plus
+  25 ms a word for Max; at most 5 s); a late reply is dropped and the rule-cleaned text typed. Whisper and
   the model take turns on the GPU. History shows what Polish did and how long
   it took in each row's timings; the original text stays under "Original".
   Retry in history goes through Polish too, like a dictation into the
@@ -112,8 +111,10 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 - whisper.cpp and llama.cpp now share one ggml, llama.cpp's
   (`make verify-engines`); Whisper's text is unchanged on the test set and it
   runs about 3 to 10% slower with this ggml.
-- `make polish-eval` runs the real Polish code over a JSONL file of your own
-  and prints the scores Polish was measured with.
+- `make polish-eval` runs the real Polish code, context included, over a
+  JSONL file of your own and prints the scores Polish was measured with;
+  `make site-check` runs the landing site's demos and variants of them and
+  says which pass.
 
 ### Updates
 

@@ -159,9 +159,6 @@ struct PersonalStyleHint: Equatable, Sendable {
     var lowercaseStart: Bool
     /// No full stop at the very end (Polish's `dropFinalPeriod`).
     var dropFinalPeriod: Bool
-    /// The emoji the model may add: the user's own most used ones. Empty
-    /// when the user hardly uses any.
-    var allowedEmojis: [String]
     /// Write the pronoun "I" lower case ("i'm").
     var lowercaseI: Bool
     /// Write contractions without the apostrophe ("dont").
@@ -196,7 +193,7 @@ enum PersonalStyleHints {
     static let lowercaseIAt = 0.8
     static let dropApostrophesAt = 0.8
     static let minimumUses = 20             // pronouns or contractions seen, for those two
-    static let emojiMessagesAtLeast = 0.02  // fewer emoji than this: allow none
+    static let emojiMessagesAtLeast = 0.02  // fewer emoji than this: none are usual
     static let emojiMinimumCount = 3
     static let abbreviationRateAt = 0.6
     static let abbreviationMinimumCount = 5
@@ -213,7 +210,6 @@ enum PersonalStyleHints {
             examples: examples.map(\.text),
             lowercaseStart: f.lowercaseStart >= lowercaseStartAt,
             dropFinalPeriod: f.fullStopOnStatements <= dropFinalPeriodAt,
-            allowedEmojis: allowedEmojis(f),
             lowercaseI: f.pronounCount >= minimumUses && f.lowercaseI >= lowercaseIAt,
             dropApostrophes: f.contractionCount >= minimumUses && f.apostropheFree >= dropApostrophesAt,
             abbreviations: f.abbreviations.filter {
@@ -221,7 +217,9 @@ enum PersonalStyleHints {
             })
     }
 
-    static func allowedEmojis(_ f: PersonalStyleFingerprint) -> [String] {
+    /// The emoji the user uses often, most first (shown on the Writing page);
+    /// none when they hardly use any.
+    static func usualEmojis(_ f: PersonalStyleFingerprint) -> [String] {
         guard f.emojiMessages >= emojiMessagesAtLeast else { return [] }
         return f.topEmojis.filter { $0.count >= emojiMinimumCount }.map(\.value)
     }

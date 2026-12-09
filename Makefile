@@ -55,7 +55,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Polish/GPUGate.swift \
 	Sources/Polish/PolishGuard.swift \
 	Sources/Polish/PolishPrompt.swift \
-	Sources/Polish/PolishProjection.swift \
+	Sources/Polish/PolishPastWriting.swift \
 	Sources/Polish/PolishProfiles.swift \
 	Sources/Polish/PolishSettings.swift \
 	Sources/Polish/PolishStep.swift \
@@ -435,12 +435,11 @@ vocabulary-bench: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP) $(MODEL_FILES)
 		--fixtures "$(BUILD_DIR)/vocabulary-bench" $(if $(QUICK),--quick)
 
 # --- Polish evaluation (Tools/PolishEval, see docs/DESIGN.md "Polish") --------
-# Runs Jot's own Polish code (rules, the model in-process, the projection and
-# the guard) over a JSONL file of {"raw": ..., "target": ...} lines and prints
+# Runs Jot's own Polish code (rules, the context, the model in-process and
+# the guard) over a JSONL file of {"raw", "target", "app", "screen", "past"} lines and prints
 # the scores the design was measured with. The repository holds no
 # dictations: INPUT is a path you give.
 #   make polish-eval INPUT=file.jsonl [POLISH_MODEL=dir] [GLOSSARY=file] [ARGS="--show"]
-#   make polish-eval LATENCY=file.jsonl [POLISH_MODEL=dir]
 # POLISH_MODEL is a folder holding one model's files as the helper downloads
 # them; by default the "On" model in this user's Application Support.
 POLISH_EVAL_TOOL = $(BUILD_DIR)/PolishEval
@@ -456,25 +455,39 @@ POLISH_EVAL_SOURCES = \
 	Sources/Polish/PolishGuard.swift \
 	Sources/Polish/PolishLlama.swift \
 	Sources/Polish/PolishPrompt.swift \
-	Sources/Polish/PolishProjection.swift \
+	Sources/Polish/PolishPastWriting.swift \
 	Sources/Polish/PolishStep.swift \
 	Sources/Polish/PolishText.swift \
+	Sources/PersonalStyle/PersonalStyle.swift \
+	Sources/PersonalStyle/PersonalStyleExamples.swift \
+	Sources/PersonalStyle/PersonalStyleFingerprinting.swift \
+	Sources/PersonalStyle/PersonalStyleLearner.swift \
+	Sources/PersonalStyle/PersonalStylePrivacy.swift \
+	Sources/PersonalStyle/PersonalStyleStore.swift \
+	Sources/AppName.swift \
+	Sources/ScreenContext/ScreenContext.swift \
 	Sources/Transcription/DictationTimings.swift \
+	Sources/Transcription/WhisperSettings.swift \
 	Tools/PolishEval/PolishEvalMain.swift \
 	Tools/PolishEval/PolishMetrics.swift
 
-.PHONY: polish-eval polish-eval-build
+.PHONY: polish-eval polish-eval-build site-check
 polish-eval-build: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP)
 	@mkdir -p "$(BUILD_DIR)"
 	swiftc -O -parse-as-library -warnings-as-errors -o "$(POLISH_EVAL_TOOL)" -sdk $(SDK_PATH) \
 		-target arm64-apple-macosx$(MACOS_MIN) $(WHISPER_SWIFT_FLAGS) $(POLISH_EVAL_SOURCES) $(WHISPER_LINK_FLAGS)
 
 polish-eval: polish-eval-build
-	@test -n "$(INPUT)$(LATENCY)" || { echo "Usage: make polish-eval INPUT=file.jsonl [POLISH_MODEL=dir] [GLOSSARY=file] [ARGS=...]"; exit 64; }
+	@test -n "$(INPUT)" || { echo "Usage: make polish-eval INPUT=file.jsonl [POLISH_MODEL=dir] [GLOSSARY=file] [ARGS=...]"; exit 64; }
 	@main=""; draft=""; for f in "$(POLISH_MODEL)"/*.gguf; do case "$$(basename "$$f")" in mtp-*) draft="$$f";; *) [ -f "$$f" ] && main="$$f";; esac; done; \
 		test -n "$$main" || { echo "No model in $(POLISH_MODEL). Download it in Settings > Polish, or pass POLISH_MODEL=dir."; exit 1; }; \
 		"$(POLISH_EVAL_TOOL)" --model "$$main" $${draft:+--draft "$$draft"} \
-			$(if $(INPUT),--input "$(INPUT)") $(if $(LATENCY),--latency "$(LATENCY)") $(if $(GLOSSARY),--glossary "$(GLOSSARY)") $(ARGS)
+			--input "$(INPUT)" $(if $(GLOSSARY),--glossary "$(GLOSSARY)") $(ARGS)
+
+# The landing site's four demos and two variants of each, through the real
+# prompt with their screen context: PASS or FAIL per row, and the text.
+site-check:
+	@$(MAKE) --no-print-directory polish-eval INPUT=Tools/PolishEval/site-demos.jsonl ARGS="--show $(ARGS)"
 
 # --- Acceptance harness (Tools/Acceptance, see docs/DESIGN.md) ---------------
 # `make acceptance-app` builds build/acceptance/Jot.app: the real app with

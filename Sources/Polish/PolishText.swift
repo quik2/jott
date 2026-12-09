@@ -1,18 +1,17 @@
 import Foundation
 
-/// Text helpers shared by Polish's projection, its meaning guard and the
-/// evaluation tool. Pure and deterministic; the test runner compiles this file.
+/// Text helpers shared by Polish's guard and the evaluation tool. Pure and
+/// deterministic; the test runner compiles this file.
 ///
-/// These are ports of the Python study that chose Polish's design: word
-/// tokens, the stop and negation lists, difflib's matcher. The study is not
-/// in this repository; "Polish" in docs/DESIGN.md has its numbers. Keep them
-/// faithful: the projection and the guard were measured with exactly these
-/// definitions, and a "small improvement" here changes what they accept.
+/// These are ports of the Python study that first measured Polish: word
+/// tokens, the stop and negation lists, difflib's matcher. Keep them
+/// faithful: the evaluation's scores and the guard's bounds were measured
+/// with exactly these definitions.
 enum PolishText {
     /// Hesitation sounds (never content).
     static let fillers: Set<String> = ["um", "uh", "uhm", "umm", "erm", "er", "ah", "eh", "hmm", "mm", "mhm"]
 
-    /// Words that negate. A rewrite may never add or drop one of these.
+    /// Words that negate (the evaluation flags a rewrite that changes their count).
     static let negations: Set<String> = [
         "not", "no", "never", "nothing", "none", "nobody", "neither", "nor", "without", "cannot", "can't",
         "don't", "doesn't", "didn't", "won't", "wouldn't", "isn't", "aren't", "wasn't", "weren't", "shouldn't",
@@ -26,13 +25,6 @@ enum PolishText {
         have has had will would can could should shall may might must just really very like okay ok yeah yes \
         well also then there here what which who whom whose when where why how if than too not no
         """.split(separator: " ").map(String.init)).union(fillers)
-
-    /// Spoken numbers and ordinals that a rewrite may turn into digits.
-    static let numberWords: Set<String> = Set("""
-        zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen \
-        seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand \
-        million billion first second third half
-        """.split(separator: " ").map(String.init))
 
     /// NFKC with typographic quotes made plain.
     static func normalized(_ text: String) -> String {
@@ -65,22 +57,6 @@ enum PolishText {
 
     static func isDigits(_ word: String) -> Bool {
         !word.isEmpty && word.unicodeScalars.allSatisfy { $0.properties.numericType == .decimal }
-    }
-
-    /// Runs of ASCII digits, as written (for the guard's number check).
-    static func digitRuns(_ text: String) -> [String] {
-        var runs: [String] = []
-        var current = ""
-        for scalar in text.unicodeScalars {
-            if scalar.isASCIIDigit {
-                current.unicodeScalars.append(scalar)
-            } else if !current.isEmpty {
-                runs.append(current)
-                current = ""
-            }
-        }
-        if !current.isEmpty { runs.append(current) }
-        return runs
     }
 
     struct WordMatch {
@@ -138,7 +114,7 @@ private extension Unicode.Scalar {
 /// A port of Python's `difflib.SequenceMatcher` with no junk and no
 /// "popular element" heuristic (`autojunk=False`), which is how the study
 /// used it. Same longest-match rule, same tie-breaking, same opcodes, so the
-/// projection splits a rewrite into edits exactly as it was measured.
+/// evaluation aligns words exactly as the study did.
 struct SequenceMatcher<Element: Hashable> {
     enum Tag: Equatable { case equal, replace, delete, insert }
 

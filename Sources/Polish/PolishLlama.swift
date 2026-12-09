@@ -23,7 +23,9 @@ final class PolishLlama {
     }
 
     struct Options: Equatable {
-        var contextLength: UInt32 = 4096
+        /// The brief and examples (about 1,900 tokens), the largest context
+        /// block (about 800), a 250-word piece and its reply fit with room.
+        var contextLength: UInt32 = 6144
         var draftMax = 4
         var gpuLayers: Int32 = 999
     }

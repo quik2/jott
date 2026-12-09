@@ -53,10 +53,10 @@ These are not preferences. A pull request that breaks one will not be merged.
   budget. It never reads a secure field (nothing at all while one is
   focused), Jot itself or the password managers in
   `ScreenContextPolicy.deniedBundleIdentifiers`. The text is used for that one
-  dictation (names for Whisper's prompt, a reference block and glossary for
-  Polish) and is never written to history, logs, disk or test fixtures; logs
+  dictation (names for Whisper's prompt, and the context block Polish
+  sees) and is never written to history, logs, disk or test fixtures; logs
   give its size and time only. No other code reads other apps' windows.
-- **The rules always run; a model may only polish, and never change meaning.**
+- **The rules always run; a model may rewrite, and a broken reply is never typed.**
   The order is fixed: Whisper, then `RuleCleanup` (fillers, repeats, false
   starts), then `ReplacementRules` (the user's own "hear X, write Y"), then
   the optional Polish, then `StyleRules` (capitals and punctuation only), then,
@@ -64,11 +64,11 @@ These are not preferences. A pull request that breaks one will not be merged.
   `PersonalStyleSwitches` (the user's measured spellings: "rn", "dont", a
   lower-case "i"). Everything but Polish is fixed, tested code, and a rule
   that is unsure leaves the text alone; no later step changes a replacement's
-  text. Polish may let a language model running on the Mac tidy the text,
-  but only through the edit projection and the meaning guard
-  (`Sources/Polish/`): its punctuation and a short list of edits are kept,
-  any other rewording is undone, and a reply that adds, drops or negates
-  anything is thrown away for the rule-cleaned text. The model has no network
+  text. Polish may let a language model running on the Mac rewrite the text
+  as the user meant it, given where it goes (`Sources/Polish/`); its reply is
+  typed unless the guard finds it broken (empty, an answer instead of a
+  rewrite, runaway length, a replacement's text lost), and then the
+  rule-cleaned text is typed. The model has no network
   access, is downloaded by the update helper only when the user clicks
   Download, and Jot types exactly the rule-cleaned text whenever Polish is
   off, missing, late or refused. A change that lets the model's text reach the

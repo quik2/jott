@@ -24,12 +24,15 @@ account, no subscription and nothing uploaded. Jot is free and open source.
   silicon Mac.
 - **Tidies, never rewrites.** Filler words, repeated words and false starts are
   removed by a fixed set of rules, every time.
-- **Polish (optional).** An AI model that runs on your Mac (Gemma 4) can then
-  fix punctuation, remove filler and tidy sentences. It is checked word by
-  word: it may punctuate and make a short list of edits, and anything that
-  would add, drop or negate what you said is thrown away for the rule-cleaned
-  text. The model (4.7 GB) is downloaded only when you click Download. With
-  Polish off, Jot works exactly as without it.
+- **Polish (optional).** An AI model that runs on your Mac (Gemma 4) then
+  writes what you meant to type: it knows which app the text goes to, what
+  is on screen there and how you have written there before, so it fixes
+  misheard names and words, drops fillers and false starts, applies your
+  corrections, and punctuates, paragraphs and lists the way the place
+  calls for, in your words. A reply that is broken (empty, an answer
+  instead of your text, far too long or short) is thrown away for the
+  rule-cleaned text. The model (4.7 GB) is downloaded only when you click
+  Download. With Polish off, Jot works exactly as without it.
 - **Your texting style (optional).** Jot can learn, on your Mac, how you
   write in the messages you send (lower case or not, full stops, "rn" and
   "lmk", your emoji), so a dictated text sounds like you. Once learned, texts

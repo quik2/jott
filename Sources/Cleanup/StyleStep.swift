@@ -9,8 +9,8 @@ import Foundation
 enum StyleStep {
     struct Output: Equatable {
         let text: String
-        /// The Style applied: the user's, made more casual by Polish's profile
-        /// or the texting style, never less.
+        /// The Style applied: the user's, made more casual by the texting
+        /// style, never less.
         let style: DictationStyle
         /// For the timings line: "personal casual", or "personal very casual
         /// + texting style" when the texting style was applied.
@@ -18,23 +18,21 @@ enum StyleStep {
     }
 
     /// `replaced`: the text after the Replacements (or Polish's result) and
-    /// where the replacements' texts are in it. `profile`: Polish's, when
-    /// Polish is on. `hint`: the texting style, when one is learned; it is
-    /// used for messaging apps only, whatever the caller passes.
+    /// where the replacements' texts are in it. `hint`: the texting style,
+    /// when one is learned; it is used for messaging apps only, whatever the
+    /// caller passes.
     static func apply(
         _ replaced: ReplacementRules.Output,
         kind: AppKind,
         chosen: DictationStyle,
-        profile: PolishProfile?,
         hint: PersonalStyleHint?,
         dictionary: [String],
         names: NameRecognizing = SystemNameRecognizer()
     ) -> Output {
         let hint = PersonalStyleHints.messagingKinds.contains(kind) ? hint : nil
-        var style = profile.map { PolishProfiles.combined(chosen, $0) } ?? chosen
+        var style = chosen
         if let hint {
-            style = PolishProfiles.combined(style, PolishProfiles.style(lowercaseStart: hint.lowercaseStart,
-                                                                        dropFinalPeriod: hint.dropFinalPeriod))
+            style = moreCasual(style, hint.lowercaseStart ? .veryCasual : hint.dropFinalPeriod ? .casual : .formal)
         }
         // Style first: it must see the final punctuation, and its exceptions
         // (a capital "I'm") are judged on the words as said. The switches
@@ -48,5 +46,13 @@ enum StyleStep {
         let text = PersonalStyleSwitches.apply(styled.text, hint: hint, protected: styled.protected, dictionary: dictionary)
         return Output(text: SpokenEmoji.noFullStopAfterEmoji(text), style: style,
                       note: "\(kind.rawValue) \(style.rawValue) + texting style")
+    }
+
+    /// The more casual of two Styles: the texting style can make the
+    /// user's Style more casual (lower-case starts are Very casual, no final
+    /// full stop is Casual), never less.
+    static func moreCasual(_ chosen: DictationStyle, _ other: DictationStyle) -> DictationStyle {
+        let rank: [DictationStyle: Int] = [.formal: 0, .casual: 1, .veryCasual: 2]
+        return (rank[other] ?? 0) > (rank[chosen] ?? 0) ? other : chosen
     }
 }

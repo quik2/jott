@@ -6,7 +6,7 @@ import Foundation
 enum PolishStep {
     /// What happened to one dictation's text.
     enum Outcome: Equatable {
-        /// The reply passed the projection and the guard and was typed.
+        /// The reply passed the guard and was typed.
         case polished
         /// The model replied but the guard refused it; the rule-cleaned text was typed.
         case fellBack(PolishGuard.Rejection)
@@ -23,8 +23,6 @@ enum PolishStep {
         case failed
         /// Nothing to polish (a voice macro, or empty text).
         case nothing
-        /// The profile for this app asks for the rules only (`EditLevel.none`).
-        case rulesOnly = "rules only"
     }
 
     // MARK: - Deadline
@@ -36,16 +34,19 @@ enum PolishStep {
     /// Polish takes about 0.35 s for 50 words and 1.1 s for 180, so this is
     /// generous; it only bites when the model is cold or the GPU busy, and
     /// no dictation waits more than five seconds for Polish.
-    /// Max (Gemma 4 12B) writes about 2.6 times slower: 1.6 s for 50 words
-    /// and 4.2 s for 180 on the same Mac, so it gets 25 ms a word (still at
-    /// most `cap`) instead of having most dictations fall back.
+    /// Max (Gemma 4 12B) is about three times slower: with the context in
+    /// the prompt it took a median of 1.2 s for up to 20 words and 1.7 s for
+    /// 21 to 80 (docs/DESIGN.md, "The deadline"), so it gets 2 s plus 25 ms a
+    /// word (still at most `cap`) instead of having short dictations fall back.
     static let deadlineBase: TimeInterval = 1.0
     static let deadlinePerWord: TimeInterval = 0.012
+    static let deadlineBaseLarge: TimeInterval = 2.0
     static let deadlinePerWordLarge: TimeInterval = 0.025
     static let deadlineCap: TimeInterval = 5.0
 
-    static func deadline(words: Int, perWord: TimeInterval = deadlinePerWord) -> TimeInterval {
-        min(deadlineCap, deadlineBase + perWord * Double(max(0, words)))
+    static func deadline(words: Int, large: Bool = false) -> TimeInterval {
+        let (base, perWord) = large ? (deadlineBaseLarge, deadlinePerWordLarge) : (deadlineBase, deadlinePerWord)
+        return min(deadlineCap, base + perWord * Double(max(0, words)))
     }
 
     // MARK: - The reply
@@ -60,38 +61,32 @@ enum PolishStep {
     /// Turns the model's reply into the text to type. `input` is what the
     /// model was given (the rule-cleaned text with replacements applied);
     /// `protectedTexts` are the replacements' `written` texts in `input`, in order.
+    /// The reply is typed as the model wrote it unless the guard finds it
+    /// broken; then the input is typed, never a part of the reply.
     static func finish(
         input: String,
         reply: String,
-        glossary: [String],
         protectedTexts: [String],
         inputProtected: [Range<Int>],
-        level: PolishProjection.Level = .full,
-        allowedEmoji: Set<String> = []
+        keepsCode: Bool = false
     ) -> Result {
-        let fallback = { (why: PolishGuard.Rejection) in
-            Result(text: input, outcome: .fellBack(why), protected: inputProtected)
+        let cleaned = withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode)
+        if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
+            return Result(text: input, outcome: .fellBack(why), protected: inputProtected)
         }
-        let cleaned = withoutMarkup(PolishPrompt.cleanedReply(reply), input: input)
-        if PolishText.words(cleaned).isEmpty { return fallback(.empty) }
-        if PolishGuard.answered(input: input, modelOutput: cleaned) { return fallback(.answered) }
-        let projected = PolishProjection.project(input: input, output: cleaned, glossary: glossary, level: level)
-        if let why = PolishGuard.check(input: input, output: projected, glossary: glossary,
-                                       protectedTexts: protectedTexts, allowedEmoji: allowedEmoji) {
-            return fallback(why)
-        }
-        return Result(text: projected, outcome: .polished, protected: ranges(of: protectedTexts, in: projected))
+        return Result(text: cleaned, outcome: .polished, protected: ranges(of: protectedTexts, in: cleaned))
     }
 
     /// Jot types plain text: the model's Markdown and HTML (`code`, **bold**,
     /// # headings, <li>) are removed unless the dictation itself had them.
-    /// Lists stay as "1. " or "- " lines.
-    static func withoutMarkup(_ reply: String, input: String) -> String {
+    /// Lists stay as "1. " or "- " lines. `keepsCode`: the place shows
+    /// Markdown (an AI assistant, a code editor), so `code` stays.
+    static func withoutMarkup(_ reply: String, input: String, keepsCode: Bool = false) -> String {
         var text = reply
         if !input.contains("<") {
             text = text.replacingOccurrences(of: "</?[A-Za-z][A-Za-z0-9]*[^<>]*>", with: "", options: .regularExpression)
         }
-        for mark in ["`", "**", "__", "~~"] where !input.contains(mark) {
+        for mark in ["`", "**", "__", "~~"] where !input.contains(mark) && !(keepsCode && mark == "`") {
             text = text.replacingOccurrences(of: mark, with: "")
         }
         if !input.contains("#") {
@@ -130,7 +125,7 @@ enum PolishStep {
     // MARK: - The history row
 
     /// The words for the timings line (never any text): "polish 412 ms",
-    /// "polish fell back (negation added) 380 ms", "polish skipped (late) 2000 ms".
+    /// "polish fell back (answered) 380 ms", "polish skipped (late) 2000 ms".
     static func summary(_ outcome: Outcome, milliseconds: Double) -> String {
         let time = DictationTimings.format(milliseconds)
         switch outcome {

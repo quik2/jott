@@ -16,25 +16,14 @@ final class PolishEngine: @unchecked Sendable {
         let files: PolishLlama.Files
         /// The Dictionary's words.
         let glossary: [String]
-        /// How to write for the app the text goes to.
-        var profile = PolishProfiles.defaults[PolishProfiles.other]!
-        /// The user's own messaging style, for a messaging profile; nil, as
-        /// now, puts nothing about it in the prompt.
-        var style: PolishPrompt.StyleHint?
-        /// Emoji the guard lets the model add (from the user's own messages); none by default.
-        var allowedEmoji: Set<String> = []
-        /// Seconds per word of the deadline (`PolishStep.deadline`): more for the slower Max model.
-        var deadlinePerWord = PolishStep.deadlinePerWord
-        /// What was on screen where the text goes ("Use what's on screen");
-        /// nil when the setting is off or nothing could be read. This
-        /// dictation's only; never stored or logged.
-        var screen: PolishPrompt.ScreenHint?
-        /// Names seen on screen: the projection may correct a mis-heard word
-        /// toward them as it does toward the Dictionary's words.
-        var screenTerms: [String] = []
-
-        /// The Dictionary's words, then the names seen on screen.
-        var projectionGlossary: [String] { glossary + screenTerms }
+        /// The slower Max model, which gets a longer deadline (`PolishStep.deadline`).
+        var isLarge = false
+        /// What the model is told about where the text goes: the app, the
+        /// screen, what the user wrote there before. This dictation's only;
+        /// never stored or logged.
+        var context = PolishPrompt.Context()
+        /// The place shows Markdown, so `code` in the reply stays.
+        var keepsCode = false
     }
 
     enum Reply: Equatable {
@@ -83,8 +72,7 @@ final class PolishEngine: @unchecked Sendable {
                 do {
                     for piece in pieces {
                         let reply = try GPUGate.shared.run("polish") {
-                            try llama.reply(to: PolishPrompt.request(piece, instructions: request.profile.instructions,
-                                                                         style: request.style, screen: request.screen),
+                            try llama.reply(to: PolishPrompt.request(piece, context: request.context),
                                             maxTokens: PolishPrompt.maxReplyTokens(for: piece),
                                             deadline: deadline, stats: &stats)
                         }
@@ -267,14 +255,16 @@ final class PolishController {
 
     /// What a dictation needs to be polished now, or nil: Polish off, no
     /// model on disk, not enough memory, or the model failed to load. The
-    /// profile is the one for the app the text goes to (bundle identifier only).
-    func request(glossary: [String], bundleIdentifier: String? = nil) -> PolishEngine.Request? {
+    /// profile is the one for the app the text goes to (bundle identifier
+    /// only); the app's name goes into the model's context.
+    func request(glossary: [String], bundleIdentifier: String? = nil, appName: String? = nil) -> PolishEngine.Request? {
         guard let model, modelFitsThisMac, !engineFailed, let modelsDirectory, isInstalled(model),
               let files = PolishSettings.files(of: model, in: modelsDirectory) else { return nil }
+        let profile = PolishProfiles.profile(forBundleIdentifier: bundleIdentifier, in: profiles)
         return PolishEngine.Request(files: PolishLlama.Files(model: files.main, draft: files.draft), glossary: glossary,
-                                    profile: PolishProfiles.profile(forBundleIdentifier: bundleIdentifier, in: profiles),
-                                    deadlinePerWord: model == PolishModelCatalog.large
-                                        ? PolishStep.deadlinePerWordLarge : PolishStep.deadlinePerWord)
+                                    isLarge: model == PolishModelCatalog.large,
+                                    context: PolishPrompt.Context(appName: appName ?? "", setting: profile.setting),
+                                    keepsCode: profile.showsCode)
     }
 
     /// The stored profiles (`PolishProfiles.storageKey`), or the defaults.

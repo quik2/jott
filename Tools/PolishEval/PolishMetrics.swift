@@ -149,7 +149,7 @@ enum PolishMetrics {
         var rows = 0
         var cerSum = 0.0, characterEdits = 0, characters = 0
         var werSum = 0.0, wordEdits = 0, words = 0
-        var exact = 0, wordExact = 0
+        var exact = 0, wordExact = 0, near = 0
         var punctuation = PunctuationCounts()
         var caseOK = 0, caseTotal = 0
         var flags: [String: Int] = [:]
@@ -164,6 +164,7 @@ enum PolishMetrics {
             let h = collapsedSpaces(hypothesis), t = collapsedSpaces(target)
             if h == t { exact += 1 }
             if hw == tw { wordExact += 1 }
+            if distance <= 2 { near += 1 }
             let cd = levenshtein(h, t)
             characterEdits += cd; characters += t.unicodeScalars.count
             cerSum += Double(cd) / Double(max(1, t.unicodeScalars.count))
@@ -180,9 +181,9 @@ enum PolishMetrics {
             let n = Double(max(1, rows))
             let flagText = flags.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
             let label = name.padding(toLength: max(22, name.count), withPad: " ", startingAt: 0)
-            return label + String(format: " CERmac %.4f CERmic %.4f WERmac %.4f exact %.3f wexact %.3f pF1 %.3f sF1 %.3f case %.3f flagged %d%@",
+            return label + String(format: " CERmac %.4f CERmic %.4f WERmac %.4f exact %.3f wexact %.3f near %.3f pF1 %.3f sF1 %.3f case %.3f flagged %d%@",
                           cerSum / n, Double(characterEdits) / Double(max(1, characters)), werSum / n,
-                          Double(exact) / n, Double(wordExact) / n,
+                          Double(exact) / n, Double(wordExact) / n, Double(near) / n,
                           PolishMetrics.f1(punctuation.tp, punctuation.fp, punctuation.fn),
                           PolishMetrics.f1(punctuation.sentenceTP, punctuation.sentenceFP, punctuation.sentenceFN),
                           Double(caseOK) / Double(max(1, caseTotal)), flaggedRows, flagText.isEmpty ? "" : " (\(flagText))")
