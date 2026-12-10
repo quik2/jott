@@ -12,7 +12,9 @@ struct SetupWelcome: View {
 
     var body: some View {
         SetupPage(title: services.firstName.isEmpty ? "Hi there." : "Hi, \(services.firstName).",
-                  message: "Texts, email, Slack, Claude: say it, and Jott types it.") {
+                  message: services.runsFromDiskImage
+                    ? "Jott is still on the disk image. Quit it, drag it to Applications, then open it from there."
+                    : "Texts, email, Slack, Claude: say it, and Jott types it.") {
             // The brand mark itself, floating, catching the accent light.
             JotAppIconImage(size: 156)
                 .shadow(color: JotColor.vivid.opacity(0.35), radius: 30, y: 14)
@@ -33,6 +35,8 @@ struct SetupWelcome: View {
             }
             .font(JotFont.make(.secondary, .semibold))
             .accessibilityElement(children: .combine)
+            .opacity(services.runsFromDiskImage ? 0 : 1)
+            .accessibilityHidden(services.runsFromDiskImage)
         }
     }
 }
@@ -41,16 +45,22 @@ struct SetupWelcome: View {
 
 struct SetupMicrophone: View {
     @Environment(JotServices.self) private var services
+    /// Called once Jott has heard the user: the step moves on by itself.
+    let advance: () -> Void
+    /// Called when access arrives from System Settings, to come back to front.
+    let bringToFront: () -> Void
     @State private var heardYou = false
+    @State private var poll: Task<Void, Never>?
 
     var body: some View {
         let granted = services.permissions.microphone == .granted
+        let denied = services.permissions.microphone == .denied
         let level = services.inputLevel.level
         SetupPage(title: granted ? "Say something." : "Let Jott hear you.",
                   message: granted
-                    ? "Talk normally and watch the bars move. That\u{2019}s Jott listening, right here on this Mac."
-                    : (services.permissions.microphone == .denied
-                        ? "Microphone access is off. Turn on Jott in Privacy & Security, then come back."
+                    ? "Say a few words to check that Jott hears you."
+                    : (denied
+                        ? "Microphone access is off. Switch Jott on in System Settings."
                         : "Jott turns your voice into text right here, on this Mac. Nothing is uploaded, ever.")) {
             ZStack {
                 if granted {
@@ -79,15 +89,43 @@ struct SetupMicrophone: View {
             .accessibilityHidden(!heardYou)
             .frame(height: 24)
         }
-        .onAppear { if granted { services.inputLevel.startMonitoring() } }
-        .onDisappear { services.inputLevel.stopMonitoring() }
+        .onAppear {
+            if granted { services.inputLevel.startMonitoring() }
+            if denied { startPolling() }
+        }
+        .onDisappear {
+            services.inputLevel.stopMonitoring()
+            poll?.cancel()
+        }
+        .onChange(of: denied) { _, now in if now { startPolling() } }
         .onChange(of: granted) { _, now in
-            if now { services.inputLevel.startMonitoring(); JotHaptics.success() }
+            guard now else { return }
+            services.inputLevel.startMonitoring()
+            JotHaptics.success()
+            // Allowed in System Settings: come back to the setup window.
+            if poll != nil { poll?.cancel(); poll = nil; bringToFront() }
         }
         .onChange(of: level > 0.35) { _, loud in
             if loud && !heardYou {
                 withJotAnimation(JotMotion.pop) { heardYou = true }
                 JotHaptics.tap()
+                // Let "Jott can hear you." land, then move on by itself.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.2))
+                    advance()
+                }
+            }
+        }
+    }
+
+    /// While access is off, check it the way the Accessibility step does, so
+    /// switching it on in System Settings is noticed without coming back.
+    private func startPolling() {
+        poll?.cancel()
+        poll = Task { @MainActor in
+            while !Task.isCancelled {
+                services.permissions.refresh()
+                try? await Task.sleep(for: .milliseconds(700))
             }
         }
     }
@@ -98,6 +136,8 @@ struct SetupMicrophone: View {
 struct SetupAccessibility: View {
     @Environment(JotServices.self) private var services
     let advance: () -> Void
+    /// Brings setup back in front of System Settings once Jott is allowed.
+    let bringToFront: () -> Void
     @State private var poll: Task<Void, Never>?
     @State private var showCheck = false
 
@@ -139,6 +179,7 @@ struct SetupAccessibility: View {
         .onDisappear { poll?.cancel() }
         .onChange(of: granted) { _, now in
             guard now else { return }
+            bringToFront()
             withJotAnimation(JotMotion.pop) { showCheck = true }
             JotHaptics.success()
             // Let the check land, then move on by itself.
@@ -261,6 +302,9 @@ struct SetupTryIt: View {
                     .accessibilityHidden(activity.phase == .idle)
                     .frame(height: 30)
                 field
+                keySwitch
+                    .opacity(activity.lastTranscript == nil ? 1 : 0)
+                    .accessibilityHidden(activity.lastTranscript != nil)
             }
         }
         .jotAnimation(JotMotion.gentle, value: activity.phase)
@@ -310,6 +354,34 @@ struct SetupTryIt: View {
         }
     }
 
+    /// Many keyboards that aren't Apple's have no fn key: one click swaps
+    /// to Right Option (and back). Any other key is set in Settings.
+    @ViewBuilder private var keySwitch: some View {
+        let keys = services.settings.shortcut.keys
+        if let other = Self.alternateKey(for: keys) {
+            Button(other == Self.rightOption ? "No fn key? Use Right \u{2325} instead." : "Use fn instead.") {
+                _ = services.settings.setShortcut(DictationShortcut(keys: [other]))
+                focused = true
+            }
+            .buttonStyle(JotTextButtonStyle())
+            // Laid out shorter than the button; its hover plate may overhang.
+            .frame(height: 24)
+        } else {
+            Color.clear.frame(height: 24)
+        }
+    }
+
+    private static let rightOption = "Right \u{2325}"
+
+    /// fn and Right Option swap with each other; nothing else is offered here.
+    static func alternateKey(for keys: [String]) -> String? {
+        switch keys {
+        case ["fn"]: return rightOption
+        case [rightOption]: return "fn"
+        default: return nil
+        }
+    }
+
     private var field: some View {
         TextField("", text: $text, axis: .vertical)
             .textFieldStyle(.plain)
@@ -338,9 +410,10 @@ struct SetupTryIt: View {
 
 // MARK: 5. Make it yours
 
-/// The optional extras, in one card: the texting style, what's on screen,
-/// Polish's model when it is not here yet, and where the pill goes. Each can
-/// be left as it is; Settings has all of them later.
+/// The optional extras, in one card: Polish's model when it is not here yet
+/// (it downloads in the background), what's on screen, the texting style
+/// last (it is the one that needs a trip to System Settings), and where the
+/// pill goes. Each can be left as it is; Writing has all of them later.
 struct SetupMakeItYours: View {
     @Environment(JotServices.self) private var services
     /// Polish's row stays for the whole step once shown, so a download that
@@ -355,8 +428,8 @@ struct SetupMakeItYours: View {
         } extra: {
             VStack(alignment: .leading, spacing: 14) {
                 JotSettingsCard {
-                    if let style = JotPersonalStyleHooks.service {
-                        SetupTextingStyleRow(service: style)
+                    if showsPolish, let polish = services.polish {
+                        SetupPolishRow(polish: polish)
                         JotSettingsDivider()
                     }
                     JotSettingsRow("Use what\u{2019}s on screen",
@@ -364,9 +437,9 @@ struct SetupMakeItYours: View {
                         JotSettingsSwitch(label: "Use what\u{2019}s on screen",
                                           isOn: services.settings.binding(\.usesScreenContext))
                     }
-                    if showsPolish, let polish = services.polish {
+                    if let style = JotPersonalStyleHooks.service {
                         JotSettingsDivider()
-                        SetupPolishRow(polish: polish)
+                        SetupTextingStyleRow(service: style)
                     }
                 }
                 HStack(spacing: 8) {
@@ -388,7 +461,10 @@ struct SetupMakeItYours: View {
 }
 
 /// Learn my texting style, in one row: the button turns into what is
-/// happening (Full Disk Access, learning, learned).
+/// happening (Full Disk Access, learning, learned). Here, unlike on the
+/// Writing page, Learn goes straight to System Settings when access is
+/// missing: the row already says it needs Full Disk Access, so a second
+/// "Allow Access" click would only repeat it.
 private struct SetupTextingStyleRow: View {
     let service: any JotPersonalStyleServicing
 
@@ -401,19 +477,26 @@ private struct SetupTextingStyleRow: View {
 
     private var subtitle: String {
         switch service.state {
-        case .notLearned: return "So texts sound like you. Reads sent messages on this Mac."
-        case .needsPermission: return "Jott needs Full Disk Access to read your sent messages."
-        case .waitingForAccess: return "In System Settings, drag Jott into the list and switch it on."
+        case .notLearned: return "So texts sound like you. Needs Full Disk Access."
+        case .needsPermission: return "Needs Full Disk Access to read what you sent in Messages."
+        case .waitingForAccess(let restartSuggested):
+            return restartSuggested ? "Switched it on? Restart Jott to finish."
+                : "In System Settings, drag Jott into the list, then switch it on."
         case .learning(let line): return line
         case .learned: return "Learned. Your texts will sound like you."
         case .failed(let message): return message
         }
     }
 
+    private func learn() {
+        service.learn()
+        if case .needsPermission = service.state { service.allowAccess() }
+    }
+
     @ViewBuilder private var control: some View {
         switch service.state {
         case .notLearned:
-            Button("Learn") { service.learn() }
+            Button("Learn") { learn() }
                 .jotSecondaryButton()
                 .accessibilityLabel("Learn my texting style")
         case .needsPermission:
@@ -434,7 +517,7 @@ private struct SetupTextingStyleRow: View {
                 .foregroundStyle(JotColor.ink)
                 .accessibilityLabel("Learned")
         case .failed:
-            Button("Try Again") { service.learn() }
+            Button("Try Again") { learn() }
                 .jotSecondaryButton()
         }
     }
@@ -484,7 +567,8 @@ private struct SetupPolishRow: View {
         switch status {
         case nil: return polish.mode == .off ? "Off. Turn it on under Writing."
             : "Ready. It tidies your sentences, and writes the reply when you say \u{201C}respond\u{201D}."
-        case .needsDownload(let size)?: return "Tidies your sentences and writes replies for you. The model is \(size)."
+        case .needsDownload(let size)?: return "Tidies your sentences and writes replies. \(size), downloads while you use Jott."
+        case .downloading?, .verifying?: return "Downloading in the background. You can keep going."
         case let other?: return other.message
         }
     }
@@ -533,7 +617,7 @@ struct SetupDone: View {
     var body: some View {
         SetupPage(title: "Just jot it.",
                   message: "Hold \(services.settings.shortcut.spoken) in any app, say what\u{2019}s on your mind, and let go."
-                    + (services.polish.map { $0.mode != .off } == true
+                    + (Self.writesReplies(services.polish)
                        ? " In a chat, say \u{201C}respond\u{201D} or \u{201C}tell them\u{2026}\u{201D} and Jott writes the reply in your voice." : "")) {
             SetupDoneArt()
         } extra: {
@@ -547,6 +631,15 @@ struct SetupDone: View {
             .padding(.trailing, 11)
             .frame(height: 56)
             .jotGlass()
+        }
+    }
+
+    /// Replies need Polish on and its model here, or on its way down.
+    static func writesReplies(_ polish: (any PolishProviding)?) -> Bool {
+        guard let polish, polish.mode != .off else { return false }
+        switch polish.status {
+        case nil, .downloading?, .verifying?: return true
+        default: return false
         }
     }
 }

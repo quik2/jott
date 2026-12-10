@@ -166,6 +166,7 @@ final class JotSetupWindowController: NSWindowController, NSWindowDelegate {
             onFinish(openAtLogin)
             self?.close()
         }
+        state.bringToFront = { [weak self] in self?.show() }
         let hosting = NSHostingController(
             rootView: JotSetupView(state: state).environment(services)
                 .environment(\.jotBackdropUnderlay, JotWindowHooks.backdropUnderlay).ignoresSafeArea())

@@ -105,12 +105,15 @@ clipboard or history code.
 
 Jott needs a Mac with Apple silicon running macOS 26 or later.
 
-1. Download the latest `Jott-x.y.z.dmg` from this repository's Releases page.
-2. Open it and drag Jott to Applications.
-3. Open Jott and follow the setup: it asks for the two permissions and lets you
-   try a first dictation.
+1. Download Jott from [tryjott.com](https://tryjott.com).
+2. Open the download and drag Jott to Applications.
+3. Open Jott from Applications.
+4. Follow the steps: allow the microphone, switch Jott on under
+   Accessibility, and try your first dictation. It takes about a minute.
 
-Releases are signed and notarized, so Jott opens without a security warning.
+Releases are signed and notarized by Apple, so macOS only asks once whether
+to open an app from the internet. Polish's model downloads in the background
+if you choose it, and Jott works while it does.
 
 ## Build it yourself
 

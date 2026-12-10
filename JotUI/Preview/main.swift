@@ -44,6 +44,7 @@ struct PreviewOptions {
     var section = "general"
     var micTest = false
     var expandScreen = false
+    var fromDiskImage = false
 
     static func parse() -> PreviewOptions {
         var o = PreviewOptions()
@@ -94,6 +95,7 @@ struct PreviewOptions {
             case "--section": o.section = it.next() ?? o.section
             case "--mic-test": o.micTest = true
             case "--expand-screen": o.expandScreen = true
+            case "--from-dmg": o.fromDiskImage = true
             default: break
             }
         }
@@ -256,7 +258,8 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
                                  now: { options_hour_now(fixedNow, realNow) },
                                  openURL: { NSWorkspace.shared.open($0) },
                                  updates: MockUpdates(state: options.updates),
-                                 polish: MockPolish.make(state: options.polish))
+                                 polish: MockPolish.make(state: options.polish),
+                                 runsFromDiskImage: options.fromDiskImage)
     }
 
     /// The newest entry long enough to be cut off at two lines. (The longest of

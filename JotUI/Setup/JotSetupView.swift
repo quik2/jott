@@ -1,3 +1,4 @@
+import AppKit
 import Observation
 import SwiftUI
 
@@ -15,6 +16,9 @@ final class JotSetupState {
     var openAtLogin = true
     /// Called by Done, with the open-at-login choice.
     var onFinish: ((Bool) -> Void)?
+    /// Brings the setup window back in front of System Settings once a
+    /// permission it sent the user there for arrives.
+    var bringToFront: (() -> Void)?
 
     func go(to next: Step) {
         guard next != step else { return }
@@ -59,12 +63,20 @@ struct JotSetupView: View {
     @ViewBuilder private func stepView(_ step: JotSetupState.Step) -> some View {
         switch step {
         case .welcome: SetupWelcome()
-        case .microphone: SetupMicrophone()
-        case .accessibility: SetupAccessibility(advance: { state.forward() })
+        case .microphone: SetupMicrophone(advance: { advance(from: .microphone) },
+                                          bringToFront: { state.bringToFront?() })
+        case .accessibility: SetupAccessibility(advance: { advance(from: .accessibility) },
+                                                bringToFront: { state.bringToFront?() })
         case .tryIt: SetupTryIt()
         case .makeItYours: SetupMakeItYours()
         case .done: SetupDone(openAtLogin: $state.openAtLogin)
         }
+    }
+
+    /// A step that moves on by itself does so only if it is still showing
+    /// (the user may have gone Back meanwhile).
+    private func advance(from step: JotSetupState.Step) {
+        if state.step == step { state.forward() }
     }
 
     /// Horizontal slide with a slight blur crossfade; mirrored going back.
@@ -109,9 +121,18 @@ struct JotSetupView: View {
         let perms = services.permissions
         switch state.step {
         case .welcome:
-            Button("Get Started") { state.forward() }
-                .jotPrimaryButton()
-                .keyboardShortcut(.defaultAction)
+            if services.runsFromDiskImage {
+                // Permissions granted to a copy on the disk image are lost
+                // with it, and a second copy opened from Applications would
+                // only bring this one forward: quit first.
+                Button("Quit Jott") { NSApp.terminate(nil) }
+                    .jotPrimaryButton()
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Get Started") { state.forward() }
+                    .jotPrimaryButton()
+                    .keyboardShortcut(.defaultAction)
+            }
         case .microphone:
             if perms.microphone == .granted {
                 Button("Continue") { state.forward() }

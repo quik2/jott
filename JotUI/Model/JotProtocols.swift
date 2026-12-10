@@ -153,12 +153,16 @@ final class JotServices {
     let updates: (any UpdatesProviding)?
     /// Polish (JotUI/Model/JotPolish.swift); nil hides its Settings group.
     let polish: (any PolishProviding)?
+    /// True when Jott was opened straight from the disk image instead of
+    /// Applications; setup's first screen then says to move it first.
+    let runsFromDiskImage: Bool
 
     init(history: any HistoryStoring, dictionary: any DictionaryStoring, settings: any SettingsStoring,
          permissions: any PermissionsProviding, activity: any DictationActivityProviding,
          inputLevel: any InputLevelProviding, firstName: String = JotServices.systemFirstName(),
          now: @escaping () -> Date = Date.init, openURL: @escaping (URL) -> Void,
-         updates: (any UpdatesProviding)? = nil, polish: (any PolishProviding)? = nil) {
+         updates: (any UpdatesProviding)? = nil, polish: (any PolishProviding)? = nil,
+         runsFromDiskImage: Bool = false) {
         self.history = history
         self.dictionary = dictionary
         self.settings = settings
@@ -170,6 +174,7 @@ final class JotServices {
         self.openURL = openURL
         self.updates = updates
         self.polish = polish
+        self.runsFromDiskImage = runsFromDiskImage
     }
 
     nonisolated static func systemFirstName() -> String {
