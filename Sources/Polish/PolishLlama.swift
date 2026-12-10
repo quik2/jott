@@ -90,6 +90,15 @@ final class PolishLlama {
     private var requestTokens: [llama_token] = []
     /// How fast this model reads and writes on this Mac, measured.
     private(set) var speed = PolishDrafting.Speed()
+    /// The token that opens a thought channel. Gemma 4 12B writes one empty
+    /// channel first even with thinking off, and now and then writes them
+    /// over and over until the reply runs out (an empty reply, typed as the
+    /// rules' text): after the first token of a reply it is never chosen.
+    private lazy var channelOpen: llama_token? = {
+        guard let tokens = try? tokenize([PolishPrompt.Segment(text: "<|channel>", trusted: true)], beginning: false),
+              tokens.count == 1 else { return nil }
+        return tokens[0]
+    }()
 
     private static let backend: Void = {
         llama_log_set({ _, _, _ in }, nil)  // llama.cpp's own log could include prompt text; Jott logs no text
@@ -217,10 +226,18 @@ final class PolishLlama {
     /// be done by `deadline`: the deadline passed, or the speed measured so
     /// far says the rest of the reply cannot be written in the time left
     /// (`PolishDrafting.cannotFinish`). Greedy, at most `maxTokens` tokens.
+    ///
+    /// `composeDeadline`: the longer budget of a message the user asked
+    /// for (`PolishStep.composeDeadline`). It holds while the reply is too
+    /// short to tell what it is and once it opens with the marker
+    /// (`PolishPrompt.opensWithMarker`, then `onComposing` is called); a
+    /// rewrite keeps `deadline`.
     func reply(
         to request: [PolishPrompt.Segment],
         maxTokens: Int,
         deadline: DispatchTime? = nil,
+        composeDeadline: DispatchTime? = nil,
+        onComposing: () -> Void = {},
         stats: inout Stats
     ) throws -> String? {
         guard isPrimed else { throw Failure.decode(-1) }
@@ -234,8 +251,12 @@ final class PolishLlama {
         // What the context already holds of this request is kept; the last
         // token is always processed again, for its logits.
         let shared = min(PolishDrafting.commonPrefix(requestTokens, tokens), tokens.count - 1)
-        if let deadline, PolishDrafting.cannotFinish(transcriptTokens: source.count, prefillTokens: tokens.count - shared,
-                                                     speed: speed, remainingMs: Self.remainingMs(until: deadline)) {
+        // What the reply is: nil until its first tokens tell (only when it may be a message).
+        var composing: Bool? = composeDeadline == nil ? false : nil
+        var activeDeadline: DispatchTime? { composing == false ? deadline : (composeDeadline ?? deadline) }
+        if let deadline = activeDeadline,
+           PolishDrafting.cannotFinish(transcriptTokens: source.count, prefillTokens: tokens.count - shared,
+                                       speed: speed, remainingMs: Self.remainingMs(until: deadline)) {
             return nil
         }
         let started = DispatchTime.now()
@@ -258,10 +279,15 @@ final class PolishLlama {
         var cursor = 0
         var steps = 0
         generation: while !llama_vocab_is_eog(vocab, sampled), reply.count < maxTokens {
-            if let deadline {
+            if composing == nil, let known = PolishPrompt.opensWithMarker(text(of: reply + [sampled])) {
+                composing = known
+                if known { onComposing() }
+            }
+            if let deadline = activeDeadline {
                 if DispatchTime.now() > deadline { return nil }
-                // Every few passes: give up early when the rest cannot make it.
-                if steps % 4 == 3, reply.count >= 16 {
+                // Every few passes: give up early when the rest cannot make
+                // it (a rewrite only: a message's length is not the transcript's).
+                if composing == false, steps % 4 == 3, reply.count >= 16 {
                     var current = speed
                     current.generate = Double(reply.count) / max(1, DictationTimings.milliseconds(since: generateStart))
                     if PolishDrafting.cannotFinish(transcriptTokens: source.count, generated: reply.count, speed: current,
@@ -312,10 +338,10 @@ final class PolishLlama {
             steps += 1
 
             var accepted = 0
-            var next = greedy(context, index: 0)
+            var next = greedy(context, index: 0, banning: channelOpen)
             while accepted < drafts.count, next == drafts[accepted] {
                 accepted += 1
-                next = greedy(context, index: Int32(accepted))
+                next = greedy(context, index: Int32(accepted), banning: channelOpen)
             }
             stats.acceptedDrafts += accepted
             if let copied, accepted > copiedFrom {
@@ -416,8 +442,9 @@ final class PolishLlama {
         if output { _ = llama_batch_ext_set_output_logits(batch, index, true) }
     }
 
-    private func greedy(_ context: OpaquePointer, index: Int32) -> llama_token {
+    private func greedy(_ context: OpaquePointer, index: Int32, banning banned: llama_token? = nil) -> llama_token {
         guard let logits = llama_get_logits_ith(context, index) else { return llama_vocab_eos(vocab) }
+        if let banned, banned >= 0, Int(banned) < vocabularySize { logits[Int(banned)] = -Float.infinity }
         var value: Float = 0
         var best: vDSP_Length = 0
         vDSP_maxvi(logits, 1, &value, &best, vDSP_Length(vocabularySize))

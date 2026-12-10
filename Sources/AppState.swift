@@ -2246,6 +2246,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let polish: String?
         /// The kind of app and Style for the timings line, e.g. "personal casual".
         let style: String?
+        /// The user asked for a message and none could be written: nothing
+        /// is typed and the pill says so.
+        var notComposed = false
     }
 
     /// Everything after Whisper, the same for a dictation and for Retry:
@@ -2289,6 +2292,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             hint = textingStyle.styleHint(for: kind, dictation: "")
         }
         let polished = await polish(cleaned, whisper: transcript, request: request, replacements: replacements, kind: kind)
+        // Asked for a message and none was written: type nothing, never the request.
+        if case .notComposed = polished?.result.outcome {
+            return FinishedText(finalTranscript: "", outcome: cleaned.outcome, rulesMs: rulesMs,
+                                polish: polished?.summary, style: nil, notComposed: true)
+        }
         let styleStart = DispatchTime.now()
         // Polish's result already has the replacements in it (it was given
         // the replaced text) and says where they are now.
@@ -2300,8 +2308,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // and its switches come last.
         let styled = StyleStep.apply(replaced, kind: kind, chosen: styles[kind] ?? .formal, hint: hint,
                                      dictionary: JotVocabulary.words(in: vocabulary))
-        // "Get my words back": the same steps without Polish's rewrite.
-        let ruleText = polished.map { _ in
+        // "Get my words back": the same steps without Polish's rewrite (not
+        // for a message written on request, where the words were the request).
+        let composed = polished?.result.outcome == .composed
+        let ruleText = (composed ? nil : polished).map { _ in
             StyleStep.apply(ReplacementRules.apply(replacements, to: cleaned.finalTranscript), kind: kind,
                             chosen: styles[kind] ?? .formal, hint: hint,
                             dictionary: JotVocabulary.words(in: vocabulary)).text
@@ -2362,34 +2372,43 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let characters = Array(input)
         let protectedTexts = replaced.protected.map { String(characters[$0]) }
         let started = DispatchTime.now()
-        var seconds = PolishStep.deadline(words: PolishText.words(input).count, large: request.isLarge)
+        let words = PolishText.words(input).count
+        let composes = PolishStep.composes(in: kind)
+        var seconds = PolishStep.deadline(words: words, large: request.isLarge)
+        // A message the user asks for ("respond") is written, not copied, so
+        // it has its own, longer budget once the reply shows it is one.
+        var composeSeconds = composes ? PolishStep.composeDeadline(words: words, large: request.isLarge) : nil
         #if JOT_ACCEPTANCE
-        if let forced = PolishController.acceptanceDeadlineValue { seconds = forced }
+        if let forced = PolishController.acceptanceDeadlineValue { seconds = forced; composeSeconds = nil }
         #endif
         // Polish's own budget, from when it starts: Whisper's time on a long
         // or pause-heavy recording must not use it up (113 s of audio once
         // left Polish 0.7 s of a 3.2 s budget, and nothing was fixed).
         let deadline = started + seconds
-        let unchanged = { (outcome: PolishStep.Outcome) in
-            PolishStep.Result(text: ruled.text, outcome: outcome, protected: ruled.protected)
-        }
         let result: PolishStep.Result
-        switch await PolishEngine.shared.reply(to: input, request, deadline: deadline) {
+        switch await PolishEngine.shared.reply(to: input, request, deadline: deadline,
+                                               composeDeadline: composeSeconds.map { started + $0 }) {
         case .text(let reply):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode,
-                                       dictionary: request.glossary, chat: PolishStep.isChat(kind), fallback: ruled)
+                                       dictionary: request.glossary, chat: PolishStep.isChat(kind), composes: composes,
+                                       fallback: ruled)
         case .partial(let reply, let polished, let of):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode,
                                        dictionary: request.glossary, chat: PolishStep.isChat(kind), fallback: ruled,
                                        pieces: (polished, of))
         case .skipped(let why):
-            result = unchanged(.skipped(why))
+            result = PolishStep.withoutReply(why, ruled: ruled, composing: false, composes: composes)
+        case .unfinishedMessage(let why):
+            result = PolishStep.withoutReply(why, ruled: ruled, composing: true, composes: composes)
         }
         let milliseconds = DictationTimings.milliseconds(since: started)
         if case .fellBack(let why) = result.outcome {
             os_log(.info, log: recordingLog, "polish fell back: %{public}@", why.rawValue)
+        }
+        if case .notComposed(let why) = result.outcome {
+            os_log(.info, log: recordingLog, "polish could not write a reply: %{public}@", why)
         }
         #if JOT_ACCEPTANCE
         JotAcceptance.log("polish", ["outcome": PolishStep.summary(result.outcome, milliseconds: milliseconds)])
@@ -2410,6 +2429,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         /// Every name found on screen, so one that starts the text keeps its
         /// capital mid-sentence (memory only, gone once pasted).
         var screenNames: [String] = []
+        /// A message the user asked for could not be written (`FinishedText.notComposed`).
+        var notComposed = false
     }
 
     private static let microphoneDisconnectedNotice = "Microphone disconnected."
@@ -2623,7 +2644,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     timings: timings,
                     screenWords: ScreenContextTerms.promptedScreenTerms(dictionary: promptVocabulary,
                                                                         screenTerms: screenTerms),
-                    screenNames: screenTerms
+                    screenNames: screenTerms,
+                    notComposed: finished.notComposed
                 ))
             } catch {
                 result = .failure(error)
@@ -2741,6 +2763,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
             )
             : nil
 
+        if finalTranscript.isEmpty, dictation.notComposed {
+            // Asked for a message and none was written: nothing is typed, and the pill says so.
+            statusText = PolishStep.notComposedNotice
+            deliveryQueue.resolve(dictationID, .notice(PolishStep.notComposedNotice))
+            scheduleReadyStatusReset(after: 3, matching: [PolishStep.notComposedNotice])
+            return
+        }
         if finalTranscript.isEmpty {
             let status = shouldPressEnterAfterPaste ? "Pressed Enter" : "Nothing to transcribe"
             statusText = status

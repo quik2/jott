@@ -240,10 +240,12 @@ final class ScreenContextReader: @unchecked Sendable {
             return context.isEmpty ? nil : context
         }
         context.windowTitle = string(window, kAXTitleAttribute).map(ScreenTextWalk.normalized)
-        context.visibleText = ScreenTextWalk.visibleText(
+        let walked = ScreenTextWalk.read(
             root: AXNode(window), draft: context.draft,
             pastDeadline: { DispatchTime.now() >= deadline })
+        context.visibleText = walked.visibleText
             .filter { $0 != context.windowTitle }  // the title bar's text, kept once as the title
+        context.conversation = walked.conversation
         return context.isEmpty ? nil : context
     }
 
@@ -332,14 +334,16 @@ final class ScreenContextReader: @unchecked Sendable {
 }
 
 /// A real Accessibility element for `ScreenTextWalk`. Nothing is asked of
-/// the app until the walk visits the element: then its role and subrole (one
-/// call), its children, and its value only for text roles (never for a
-/// secure field).
+/// the app until the walk visits the element: then its role, subrole and
+/// identifier (one call), its children, and its value only for text roles
+/// (never for a secure field); inside Messages' transcript only, each
+/// message's description and position (`MessagesTranscript`).
 private final class AXNode: ScreenTreeNode {
     let element: AXUIElement
     private var fetched = false
     private var cachedRole: String?
     private var cachedSubrole: String?
+    private var cachedIdentifier: String?
 
     init(_ element: AXUIElement) {
         self.element = element
@@ -347,17 +351,39 @@ private final class AXNode: ScreenTreeNode {
 
     var role: String? { fetch(); return cachedRole }
     var subrole: String? { fetch(); return cachedSubrole }
+    var identifier: String? { fetch(); return cachedIdentifier }
 
     private func fetch() {
         guard !fetched else { return }
         fetched = true
         AXUIElementSetMessagingTimeout(element, ScreenContextReader.messagingTimeout)
         var values: CFArray?
-        let names = [kAXRoleAttribute, kAXSubroleAttribute] as CFArray
+        let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute] as CFArray
         guard AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
-                == .success, let list = values as? [Any], list.count == 2 else { return }
+                == .success, let list = values as? [Any], list.count == 3 else { return }
         cachedRole = list[0] as? String
         cachedSubrole = list[1] as? String
+        cachedIdentifier = list[2] as? String
+    }
+
+    func label() -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXDescriptionAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    func horizontalSpan() -> ClosedRange<Double>? {
+        var values: CFArray?
+        let names = [kAXPositionAttribute, kAXSizeAttribute] as CFArray
+        guard AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
+                == .success, let list = values as? [Any], list.count == 2 else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        // Each value is checked to be an AXValue of the right kind before it is read.
+        guard CFGetTypeID(list[0] as CFTypeRef) == AXValueGetTypeID(), CFGetTypeID(list[1] as CFTypeRef) == AXValueGetTypeID(),
+              AXValueGetValue(list[0] as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(list[1] as! AXValue, .cgSize, &size), size.width > 0
+        else { return nil }
+        return Double(origin.x)...Double(origin.x + size.width)
     }
 
     func text() -> String? {

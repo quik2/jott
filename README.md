@@ -35,6 +35,12 @@ account, no subscription and nothing uploaded. Jott is free and open source.
   Download. With Polish off, Jott works exactly as without it. Don't like a
   rewrite? Press ⌘Z, then the "Paste last dictation" shortcut within a
   minute, and Jott types your own words, only rule-cleaned.
+- **Replies in your voice (with Polish).** In a conversation, say
+  "respond", "reply" or "tell her I'm down but at 7" on the same key, and
+  Jott writes the message you would send, from the conversation on screen
+  (in Messages it knows who said what) and in your texting style. Anything
+  else you say is typed as before. If no reply can be written in time,
+  nothing is typed and the pill says so.
 - **Your texting style (optional).** Jott can learn, on your Mac, how you
   write in the messages you send (lower case or not, full stops, commas, "rn"
   and "lmk", your emoji), so a dictated text sounds like you. What it

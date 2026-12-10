@@ -37,7 +37,8 @@ A change that breaks one of these is wrong, however small.
   windows are read only by `Sources/ScreenContext/` ("Use what's on screen",
   UserDefaults `use_screen_context`, on by default): through Accessibility,
   when recording starts, off the main thread within 80 ms, the focused
-  window's title and text (a bounded walk) and the focused field's text near
+  window's title and text (a bounded walk; in Messages, who sent each
+  message, by its side and description, `MessagesTranscript`) and the focused field's text near
   the cursor and selection; and right before each paste, within 80 ms, the
   few characters on either side of the cursor (`readCursorEdges`), to join
   the text to them. Never Jott itself, never the password managers in
@@ -59,7 +60,11 @@ A change that breaks one of these is wrong, however small.
   `PolishStep.plainPunctuation`) unless `PolishGuard` finds it broken (empty, an answer
   instead of a rewrite, runaway length, a Dictionary replacement lost); on
   any refusal, error or missed deadline the rule-cleaned text is typed
-  unchanged. Never give the model network access, never log its input or
+  unchanged. When the user asks for a message instead ("respond", "tell
+  her…"), the reply starts with the `<compose>` line and is the message,
+  checked by `PolishGuard.checkMessage`; a refused or late message (or a
+  bare "respond" with no usable reply) types nothing and the pill says so,
+  never the request itself. Never give the model network access, never log its input or
   output, and treat its output as untrusted data (no part of it is executed).
   For personal messages with a learned texting style, each habit it measured
   with confidence replaces that one part of the user's Style (capitals,

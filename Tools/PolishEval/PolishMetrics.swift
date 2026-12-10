@@ -239,6 +239,74 @@ enum PolishMetrics {
         }
     }
 
+    /// Messages written on request ("respond", "tell her…"): how often one
+    /// was written, how often nothing was, its length against what the user
+    /// really sent (the target) and its surface habits. And, for ordinary
+    /// dictations, how often the model took one for a request (a mistake).
+    struct Replies {
+        var requests = 0, composed = 0, notComposed = 0, typedRequest = 0
+        var dictations = 0, dictationsComposed = 0, dictationsNotComposed = 0
+        var whyNot: [String: Int] = [:]
+        var words: [Int] = [], targetWords: [Int] = []
+        var texting = Texting()
+        var targetTexting = Texting()
+        var milliseconds: [Double] = []
+
+        mutating func add(outcome: PolishStep.Outcome, typed: String, target: String, isRequest: Bool, milliseconds ms: Double) {
+            let wrote = outcome == .composed
+            var notWritten: String?
+            if case .notComposed(let why) = outcome { notWritten = why }
+            guard isRequest else {
+                dictations += 1
+                if wrote { dictationsComposed += 1 }
+                if notWritten != nil { dictationsNotComposed += 1 }
+                return
+            }
+            requests += 1
+            if !target.isEmpty { targetWords.append(PolishText.words(target).count); targetTexting.add(target) }
+            if wrote {
+                composed += 1
+                words.append(PolishText.words(typed).count)
+                texting.add(typed)
+                milliseconds.append(ms)
+            } else if let notWritten {
+                self.notComposed += 1
+                whyNot[notWritten, default: 0] += 1
+            } else {
+                typedRequest += 1  // the request was typed as dictation
+            }
+        }
+
+        func lines() -> [String] {
+            var lines: [String] = []
+            if requests > 0 {
+                let n = Double(requests)
+                let why = whyNot.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+                lines.append(String(format: "requests: %d; wrote a reply %d (%.0f%%), wrote nothing %d, typed as dictation %d",
+                                    requests, composed, 100 * Double(composed) / n, notComposed, typedRequest)
+                             + (why.isEmpty ? "" : " (nothing: \(why))"))
+                lines.append(String(format: "replies: median %.1f words (the user's %.1f), p90 %.0f; median %.0f ms, p90 %.0f ms",
+                                    Self.percentile(words.map(Double.init), 0.5), Self.percentile(targetWords.map(Double.init), 0.5),
+                                    Self.percentile(words.map(Double.init), 0.9), Self.percentile(milliseconds, 0.5),
+                                    Self.percentile(milliseconds, 0.9)))
+                lines.append(texting.line("replies written"))
+                lines.append(targetTexting.line("the user's replies"))
+            }
+            if dictations > 0 {
+                lines.append("dictations taken for a request: \(dictationsComposed) of \(dictations) written as a reply, \(dictationsNotComposed) typed nothing")
+            }
+            return lines
+        }
+
+        /// A median of an even count is the mean of the middle two.
+        static func percentile(_ values: [Double], _ p: Double) -> Double {
+            let sorted = values.sorted()
+            guard !sorted.isEmpty else { return 0 }
+            if p == 0.5, sorted.count % 2 == 0 { return (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2 }
+            return sorted[min(sorted.count - 1, Int(p * Double(sorted.count)))]
+        }
+    }
+
     /// Personal messages as the texting fingerprint counts them: how many
     /// have a comma, how many start with a capital (of those that start with
     /// a letter, not counting "I"), how many end with a full stop, and dashes.

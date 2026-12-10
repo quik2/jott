@@ -16,6 +16,13 @@ enum PolishStep {
         /// pieces were done in time: their replies were typed, and the rest
         /// as the rules left it.
         case partly(polished: Int, of: Int)
+        /// The user asked for a message ("respond", "tell her I'm down") and
+        /// the model wrote it; the message was typed.
+        case composed
+        /// The user asked for a message and none could be written (the
+        /// reply was refused, late or the model was not ready): nothing was
+        /// typed, never the request itself.
+        case notComposed(String)
     }
 
     enum Skip: String, Equatable {
@@ -51,6 +58,55 @@ enum PolishStep {
     static func deadline(words: Int, large: Bool = false) -> TimeInterval {
         let (base, perWord) = large ? (deadlineBaseLarge, deadlinePerWordLarge) : (deadlineBase, deadlinePerWord)
         return min(deadlineCap, base + perWord * Double(max(0, words)))
+    }
+
+    /// A message the user asked for is written from nothing, not copied
+    /// from the transcript, so it is slower than a rewrite of the same few
+    /// words: it gets its own budget, counted from when Polish starts. It
+    /// applies once the reply opens with the marker, and while the reply is
+    /// too short to tell; a rewrite keeps `deadline`. Only for a dictation
+    /// short enough to be such a request (`composeMaxWords`).
+    static let composeDeadlineSmall: TimeInterval = 4.0
+    static let composeDeadlineLarge: TimeInterval = 7.0
+    static let composeMaxWords = 60
+
+    static func composeDeadline(words: Int, large: Bool = false) -> TimeInterval? {
+        guard words <= composeMaxWords else { return nil }
+        return max(deadline(words: words, large: large), large ? composeDeadlineLarge : composeDeadlineSmall)
+    }
+
+    /// The kinds of app where the user may ask for a message to be written:
+    /// conversations with people and everything else. Never an AI assistant,
+    /// a code editor or a terminal, where everything said is for the assistant.
+    static func composes(in kind: AppKind) -> Bool { kind != .aiAndCode }
+
+    /// The pill's words when a message the user asked for could not be written.
+    static let notComposedNotice = "Couldn't write the reply. Nothing was typed."
+
+    /// Words that open like a request to write something ("say…",
+    /// "tell her…", "respond"): only to decide what an echoed message is.
+    static func isRequestShaped(_ text: String) -> Bool {
+        var words = PolishText.words(text)
+        while let first = words.first, ["ok", "okay", "um", "uh", "so", "hey", "jot", "please", "just"].contains(first) {
+            words.removeFirst()
+        }
+        return ["say", "tell", "respond", "reply", "answer", "text", "write", "ask", "let"].contains(words.first ?? "")
+    }
+
+    /// A bare request for a reply ("Respond.", "reply to her", "answer
+    /// him please"): what must never be typed when no message could be
+    /// written. A narrow check on the failure path only; the model decides
+    /// what a dictation is (`composedMessage`).
+    static func isBareRequest(_ text: String) -> Bool {
+        let words = text.lowercased()
+            .replacingOccurrences(of: "[^a-z' ]+", with: " ", options: .regularExpression)
+            .split(separator: " ").joined(separator: " ")
+        let object = "(?:him|her|them|this|that|it|everyone|everybody|the group|the chat|this chat"
+            + "|(?:the|this|that|his|her|their) (?:message|text|email|one))"
+        let pattern = "^(?:(?:hey |ok |okay )?jot )?(?:please |can you |could you )?"
+            + "(?:respond|reply|answer|write back|text back|write (?:a |my )?(?:reply|response))(?: back)?"
+            + "(?: (?:to )?\(object)| to [a-z']+)?(?: back)?(?: for me)?(?: please)?$"
+        return words.range(of: pattern, options: .regularExpression) != nil
     }
 
     // MARK: - The reply
@@ -103,14 +159,44 @@ enum PolishStep {
         keepsCode: Bool = false,
         dictionary: [String] = [],
         chat: Bool = false,
+        composes: Bool = false,
         fallback: ReplacementRules.Output? = nil,
         pieces: (polished: Int, of: Int)? = nil
     ) -> Result {
+        // A message the user asked for: typed when it passes its own guard,
+        // and otherwise nothing at all. Where no message may be written (an
+        // AI assistant), a reply that is one is broken.
+        if pieces == nil, let message = PolishPrompt.composedMessage(reply) {
+            guard composes else {
+                return Result(text: fallback?.text ?? input, outcome: .fellBack(.answered),
+                              protected: fallback?.protected ?? inputProtected)
+            }
+            let cleaned = plainPunctuation(withoutMarkup(message, input: input), input: input, dictionary: dictionary, chat: chat)
+            // A "message" that is the dictation word for word: the model took
+            // dictation for a request and wrote it down. Typed as dictation,
+            // unless the words are themselves a request ("say I got it").
+            if PolishText.words(cleaned) == PolishText.words(input), !isRequestShaped(input) {
+                return finish(input: input, reply: message, protectedTexts: protectedTexts, inputProtected: inputProtected,
+                              keepsCode: keepsCode, dictionary: dictionary, chat: chat, composes: composes, fallback: fallback)
+            }
+            // The model must not hand back one of Jott's own example messages
+            // (E4B did, twice in 80 real conversations).
+            let copied = PolishPrompt.examples.contains {
+                PolishPrompt.composedMessage($0.written).map { PolishText.words($0) == PolishText.words(cleaned) } ?? false
+            }
+            if let why = copied ? .notTheMessage : PolishGuard.checkMessage(request: input, message: cleaned) {
+                return Result(text: "", outcome: .notComposed(why.rawValue), protected: [])
+            }
+            return Result(text: cleaned, outcome: .composed, protected: ranges(of: protectedTexts, in: cleaned))
+        }
         let cleaned = withDictatedEmoji(
             plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
                              input: input, dictionary: dictionary, chat: chat),
             input: input)
         if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
+            if composes, isBareRequest(fallback?.text ?? input) {
+                return Result(text: "", outcome: .notComposed(why.rawValue), protected: [])
+            }
             return Result(text: fallback?.text ?? input, outcome: .fellBack(why), protected: fallback?.protected ?? inputProtected)
         }
         let outcome = pieces.map { Outcome.partly(polished: $0.polished, of: $0.of) } ?? .polished
@@ -255,6 +341,19 @@ enum PolishStep {
         case .fellBack(let why): return "polish fell back (\(why.rawValue)) \(time)"
         case .skipped(let why): return "polish skipped (\(why.rawValue)) \(time)"
         case .partly(let polished, let of): return "polish \(polished) of \(of) pieces (\(Skip.late.rawValue)) \(time)"
+        case .composed: return "polish wrote a reply \(time)"
+        case .notComposed(let why): return "polish could not write a reply (\(why)) \(time)"
         }
+    }
+
+    /// What is typed when the model gave no reply (`skip`): the rules'
+    /// text, unless the user asked for a message and none was written (the
+    /// model had begun one, or the text is a bare request such as
+    /// "Respond."), and then nothing.
+    static func withoutReply(_ skip: Skip, ruled: ReplacementRules.Output, composing: Bool, composes: Bool) -> Result {
+        if composes, composing || isBareRequest(ruled.text) {
+            return Result(text: "", outcome: .notComposed(skip.rawValue), protected: [])
+        }
+        return Result(text: ruled.text, outcome: .skipped(skip), protected: ruled.protected)
     }
 }

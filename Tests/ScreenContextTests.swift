@@ -17,6 +17,7 @@ enum ScreenContextTests {
         whisperVocabulary()
         promptedScreenTerms()
         polishBlock()
+        messagesTranscript()
         nothingReachesHistory()
     }
 
@@ -27,16 +28,26 @@ enum ScreenContextTests {
         let subrole: String?
         let value: String?
         let kids: [FakeNode]
+        var identifier: String?
+        var description: String?
+        var span: ClosedRange<Double>?
         /// Every element whose value the walk asked for.
         static var valuesRead: [String] = []
         static var visited = 0
 
-        init(_ role: String?, subrole: String? = nil, _ value: String? = nil, _ kids: [FakeNode] = []) {
+        init(_ role: String?, subrole: String? = nil, _ value: String? = nil, _ kids: [FakeNode] = [],
+             identifier: String? = nil, description: String? = nil, span: ClosedRange<Double>? = nil) {
             self.role = role
             self.subrole = subrole
             self.value = value
             self.kids = kids
+            self.identifier = identifier
+            self.description = description
+            self.span = span
         }
+
+        func label() -> String? { description }
+        func horizontalSpan() -> ClosedRange<Double>? { span }
 
         func text() -> String? {
             if let value { Self.valuesRead.append(value) }
@@ -256,6 +267,62 @@ enum ScreenContextTests {
                            "names alone are worth a block")
         let many = ScreenContextPrompt.hint(from: ScreenContext(appName: "Chat"), names: (1...50).map { "Name\($0)" })
         TestSupport.expectEqual(many?.names.count, ScreenContextPrompt.maxNames)
+    }
+
+    // MARK: - Who said what (Messages)
+
+    /// A Messages window as macOS 26 shows it: the transcript, a group per
+    /// message ("<sender>, <text>, <time>") with its text inside, the
+    /// user's own messages on the right.
+    private static func messagesWindow(spans: Bool = true) -> FakeNode {
+        func bubble(_ text: String, sender: String?, right: Bool) -> FakeNode {
+            let span: ClosedRange<Double>? = spans ? (right ? 600...780 : 220...420) : nil
+            return FakeNode("AXGroup", nil, [FakeNode("AXTextArea", text, identifier: "CKBalloonTextView", span: span)],
+                            description: sender.map { "\($0), \(text), 9:41 PM" })
+        }
+        let transcript = FakeNode("AXGroup", nil, [
+            bubble("are u still coming tonight", sender: "Maya Chen", right: false),
+            FakeNode("AXGroup", nil, [FakeNode("AXImage")], description: "Maya Chen, Image, 9:42 PM"),
+            bubble("Yeah what time", sender: nil, right: true),
+            bubble("we're getting there at 7", sender: "Maya Chen", right: false),
+        ], identifier: MessagesTranscript.identifier, span: spans ? 200...800 : nil)
+        return FakeNode("AXWindow", nil, [
+            group([text("Conversations"), text("Maya Chen")]),
+            group([transcript, FakeNode("AXTextArea", "draft so far")]),
+        ])
+    }
+
+    private static func messagesTranscript() {
+        let read = ScreenTextWalk.read(root: messagesWindow(), draft: "draft so far")
+        TestSupport.expectEqual(read.conversation, [
+            ConversationLine(speaker: .them("Maya Chen"), text: "are u still coming tonight"),
+            ConversationLine(speaker: .me, text: "Yeah what time"),
+            ConversationLine(speaker: .them("Maya Chen"), text: "we're getting there at 7"),
+        ])
+        // The messages are the window's text too, with the sender's name for Whisper.
+        TestSupport.expect(read.visibleText.contains("we're getting there at 7"), "messages kept as text")
+        TestSupport.expect(read.visibleText.contains("Maya Chen"), "the sender's name kept")
+        TestSupport.expectEqual(ConversationLine(speaker: .them(nil), text: "hi").labeled, "Them: hi")
+
+        // Polish sees who said what, newest last.
+        let hint = ScreenContextPrompt.hint(from: ScreenContext(appName: "Messages", visibleText: read.visibleText,
+                                                                conversation: read.conversation))!
+        TestSupport.expect(hint.labeled, "a labeled conversation")
+        TestSupport.expectEqual(hint.conversation,
+                                "Maya Chen: are u still coming tonight\nMe: Yeah what time\nMaya Chen: we're getting there at 7")
+        let block = PolishPrompt.contextBlock(PolishPrompt.Context(screen: hint))!
+        TestSupport.expect(block.contains("(\"Me\" is the user)"), "the block says who Me is")
+
+        // No side can be told: no speakers, the window's text as before.
+        let unsided = ScreenTextWalk.read(root: messagesWindow(spans: false))
+        TestSupport.expect(unsided.conversation.isEmpty, "no sides, no conversation")
+        TestSupport.expect(unsided.visibleText.contains("Yeah what time"), "the text is still read")
+
+        // The description's sender only with three parts or more.
+        TestSupport.expectEqual(MessagesTranscript.sender(in: "Leo, see you there, Yesterday"), "Leo")
+        TestSupport.expectEqual(MessagesTranscript.sender(in: "Image"), nil)
+        TestSupport.expectEqual(MessagesTranscript.side(of: 600...780, in: 200...800), .right)
+        TestSupport.expectEqual(MessagesTranscript.side(of: 220...420, in: 200...800), .left)
     }
 
     // MARK: - History

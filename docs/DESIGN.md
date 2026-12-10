@@ -451,7 +451,7 @@ more: commas are rarer than the other habits even for people who use them,
 so this one-way threshold is lower; at 90% or more, commas as written); a
 lower-case or capital "i"; contractions without or with their apostrophe
 (of contractions written); and phrases the user nearly always abbreviates.
-Measured over 20,000 sent messages, the owner capitalises 97%, ends 0.3% of
+Measured over 20,000 sent messages, one tester capitalises 97%, ends 0.3% of
 statements with a full stop, puts a comma in 0.6% and writes a lower-case
 "i" 6% of the time: capital starts, no final full stop, no commas and a
 capital "I", with apostrophes (40% left out) left to the Style. Polish puts
@@ -493,7 +493,10 @@ Access in System Settings stops any further reading.
 ## Polish
 
 Polish is an optional step after the rules: a language model that runs on
-the Mac writes what the user meant to type, given where it is going. "On" is
+the Mac writes what the user meant to type, given where it is going. Most
+of the time that is what they said, tidied; when they ask for a message
+instead ("respond", "tell her I'm down but at 7", on the same key), it is
+the message they would send (see "A message on request"). "On" is
 chosen for new installs but does nothing until the user clicks Download (the
 Writing page, or setup's "Make it yours" step); until then, and whenever
 Polish is Off, the model is missing, late or its reply is broken, Jott types
@@ -504,7 +507,7 @@ projection that undid every rewording but a short list, and a meaning guard
 that refused any reply that dropped or added a content word, a negation, a
 contrast or a number). Measured against what a commercial dictation app
 typed for the same speaker, that changed about 4% of words where the other
-app changed about 9%, and kept almost every filler. The owner's verdict was
+app changed about 9%, and kept almost every filler. A tester's verdict was
 that it hardly fixed anything, and that an occasional over-edit is much
 better than a fix never made. So the clamps went: the context and the
 brief do the work, and the guard refuses only a broken reply.
@@ -535,10 +538,11 @@ deadline starts when the text is ready.
 
 ### The brief
 
-`PolishPrompt.instructions` briefs the model like a good human editor: the
+`PolishPrompt.instructions` briefs the model like a good human writer: the
 user spoke, a recogniser wrote down what it heard, and the model's text is
 typed at their cursor; write exactly what they meant to type in that place,
-formatted the way it should look there. The judgment it is given, in a few
+formatted the way it should look there. Its last paragraph is about the
+rare request for a message (see "A message on request"). The judgment it is given, in a few
 sentences rather than rules: use the context to put right words the
 recogniser misheard (names and terms on screen especially), and a name it
 cannot place is still a name, never turned into a common phrase or left out
@@ -570,7 +574,8 @@ semicolons were left to fixed code (below). "The way this person writes in
 this place when the context shows it" made Max copy the field's own draft:
 spelled-out numbers and fillers came back, so the evidence is named.
 
-Eight synthetic examples follow (`PolishPrompt.examples`), each with a
+Eight synthetic clean-ups follow (`PolishPrompt.examples`, after the
+texting one come the four of "A message on request"), each with a
 context block like a real request's: fillers gone from an AI prompt and a
 misheard "posgres" put right from names on screen; spoken identifiers and
 file names written as code, with a corrected one; a work-chat status update
@@ -584,7 +589,7 @@ with "two-vactor" and "Pavlov ian" put right; a question to an AI cleaned,
 not answered; a ramble made readable but still the speaker's. (Lecture
 notes continuing a sentence already in the field, and a ramble with a
 "scratch that", were tried as examples and made Max keep more fillers.) The brief
-and examples (about 2,000 tokens) are the fixed part of every request: the
+and examples (about 3,000 tokens) are the fixed part of every request: the
 engine processes them once per load and keeps them (`prime`).
 
 ### The context
@@ -650,7 +655,7 @@ Markdown and HTML are removed unless the dictation had them
 (`PolishStep.withoutMarkup`); Jott types plain text. Em and en dashes are
 replaced unless one was dictated or is in a Dictionary entry
 (`PolishStep.plainPunctuation`): the models write them (Max 7 times and E4B
-twice in 80 of the owner's dictations; the reference app never, and the
+twice in 80 of a tester's dictations; the reference app never, and the
 owner never types one), and no line in a brief can promise they stop.
 Between digits a dash becomes a hyphen ("6-8"), at a line's start a list
 dash, at the end nothing, before a new sentence a full stop and otherwise
@@ -664,6 +669,74 @@ emoji are gone: each refused real fixes, and none of them is a sign of a
 broken reply. The model's output is untrusted data: the dictation, the
 context and the Dictionary words are tokenized as plain text (a dictated
 "<turn|>" stays characters), and no part of the reply is executed or logged.
+
+### A message on request
+
+A tester's ask: say "respond" and get the reply he would have typed, in his
+voice, from the conversation. There is no second shortcut and no keyword:
+the one model call decides from the words and the context whether what was
+said is the text itself (almost always) or a request to write it
+("respond", "reply", "answer her", "tell him I'm down but at 7", "say no
+nicely"). The brief says so in one paragraph, and four synthetic examples
+show it (a "tell her", a bare "respond", a "say no nicely" in Slack, and a
+sentence that only mentions replying, which stays dictation).
+
+- **The marker.** A written message starts with the line `<compose>`
+  (`PolishPrompt.composeMarker`), so code can tell the two replies apart
+  without reading their meaning (`composedMessage`). The marker is never
+  typed. In an AI assistant, code editor or terminal (`PolishStep.composes`)
+  everything is a prompt, and a reply with the marker is broken.
+- **Its own guard** (`PolishGuard.checkMessage`): a message is not a
+  rewrite, so the rewrite guard does not apply. Refused: an empty message,
+  talk to the user ("Here's a reply:", "you could say", "As an AI", a
+  "Sure! Here's…" opening, a label like "Reply:"), the request written back
+  ("Tell her I'm down", "Respond"), the whole message in quotation marks,
+  alternatives ("Option 1", a line that is only "or", several quoted lines),
+  over 160 words, and one of Jott's own example messages handed back word
+  for word (E4B did that twice in 80 real conversations). "Sure what
+  time" or an emoji alone is a message. A "message" that is the dictation
+  word for word is typed as dictation (the model took a dictation for a
+  request), unless the words open like a request ("say…", "tell her…",
+  `isRequestShaped`), and then nothing is typed.
+- **Nothing rather than the request.** A refused, late or unwritten message
+  types nothing, and the pill says "Couldn't write the reply. Nothing was
+  typed." (`notComposedNotice`). Typing "Respond" into a chat is the worst
+  outcome, so on every path with no usable reply (late, not ready, failed,
+  refused) a bare request ("Respond.", "reply to her", `isBareRequest`, a
+  narrow pattern on the failure path only) is not typed either. A longer
+  request the model took for dictation is typed as dictation; that is the
+  model's call.
+- **His voice.** The message goes through everything a dictation does after
+  Polish: dashes and semicolons (`plainPunctuation`), Style and the texting
+  style's switches (`StyleStep`), so it has his capitals, no final full stop
+  and no commas when that is how he texts. The context gives the model the
+  rest: the texting style's sentence and his own messages, and the
+  conversation with who said what (see "What's on screen").
+- **Time.** A message is written, not copied from the transcript, so it gets
+  its own budget: 4 s (On) and 7 s (Max) from when Polish starts
+  (`PolishStep.composeDeadline`), for dictations of up to 60 words. It
+  holds while the reply is too short to tell what it is and once it opens
+  with the marker (`PolishPrompt.opensWithMarker`, checked token by token
+  in `PolishLlama.reply`); a rewrite keeps its own deadline. The pill stays
+  in its working state meanwhile. The reply has room for 200 tokens
+  (`PolishPrompt.minReplyTokens`). History says `polish wrote a reply 640
+  ms` or `polish could not write a reply (late) 7000 ms`; "Get my words
+  back" is not offered for a written message.
+- **Measured** (December 2026, M2 Max, one user's learned style). 80 real
+  moments from that user's Messages (40 group, 40 one-to-one; the conversation
+  before the user's reply as Jott reads it, "respond" or "say …" as the
+  dictation; `PolishEval` reads such rows natively). Max wrote a reply for
+  79 (one refused, nothing typed), E4B for 74 (six refused, mostly the
+  request echoed back). Replies had a median of 4 words (his messages: 4;
+  his whole replies, often several messages: 6.5), no commas, a capital
+  start and no final full stop in all of them (his: 2.5%, 100%, 0%). Max
+  took about 0.5 to 1.5 s, E4B about 0.2 to 0.3 s. Ordinary dictation on
+  the 80-row blind set, before and after: Max WERmac 0.0640 to 0.0519,
+  CERmac 0.0634 to 0.0551, near 70% to 68%; E4B WERmac 0.0826 to 0.0859,
+  CERmac 0.0942 to 0.0969; no dictation taken for a request by Max, one by
+  E4B (written word for word as said). `make site-check`: the 19 old rows
+  as before (Max 17, E4B 14 to 15), the four new request and trap rows pass
+  on both.
 
 ### The engine
 
@@ -679,6 +752,11 @@ that imports `CLlama`).
   On six synthetic recordings (7 to 32 s, three runs each) Whisper's text
   was identical with whisper.cpp's own ggml and with llama.cpp's; it was
   3 to 4% (short clips) to 5 to 10% (26 and 32 s clips) slower with llama.cpp's.
+- **One thought channel.** Gemma 4 12B writes an empty thought channel
+  before its reply even with thinking off, and now and then writes them
+  again and again until the reply runs out (an empty reply, so the rules'
+  text was typed). After a reply's first token the channel's opening token
+  is never chosen (`PolishLlama.channelOpen`); nothing else changes.
 - **Drafting.** Decoding is greedy and speculative: something cheap
   guesses the next tokens, the main model checks the guesses in one pass,
   and every token it agrees with is kept, so the text is exactly what plain
@@ -691,8 +769,8 @@ that imports `CLlama`).
   match is used only when the head's first guess agrees with its first
   token; when it does not, the lookup is tried again as if that guess were
   written (the reply skipped a filler). See "Speed" for what each is worth.
-- The brief and examples (about 2,000 tokens) are processed once per load
-  and kept (`prime`; 1 s for E4B, 4 s for Max). After them the context
+- The brief and examples (about 3,000 tokens) are processed once per load
+  and kept (`prime`; 1.8 s for E4B, 6.8 s for Max). After them the context
   holds the last request's tokens (`requestTokens`); a new request keeps
   those it shares and processes only the rest (`PolishDrafting.commonPrefix`).
   The context window is 6,144 tokens: the fixed part, the largest context
@@ -786,7 +864,8 @@ used to count from when the key was let go, so Whisper's time came out of
 Polish's budget: a 113 s recording with long pauses took Whisper 2.4 s and
 left Polish 0.7 s for 181 words, and nothing was fixed. Whisper's time grows
 with the length of the audio, not the words, so the two budgets are now
-separate. If the reply is not done
+separate. A message the user asked for has
+its own budget (see "A message on request"). If the reply is not done
 by then, the rule-cleaned text is typed and the row says "skipped (late)";
 the engine stops at its next token. It does not always wait that long: the
 engine keeps the speed it measured on earlier requests (`PolishDrafting.Speed`),
@@ -851,7 +930,7 @@ is something to say (`JotPolishMapping`).
 
 ### Measured
 
-The bar is the reference app the owner compares Jott with: 200 held-out
+The bar is the reference app one tester compares Jott with: 200 held-out
 dictations of one speaker (the most recent of 12 words or more, into an AI
 assistant, a browser and a coding agent; tuned on 198 earlier ones, never on
 these), its recogniser's raw text as input and what it typed as the target,
@@ -925,11 +1004,11 @@ backticks as Markdown, so `handleSubmit` shows as code once sent; Messages
 and Mail show exactly the text. None of this was tried in the real apps.
 
 **The texting style, punctuation and Whisper's text as input** (December
-2026). Rebuilt held-out set (the owner's 200 most recent dictations of 12
+2026). Rebuilt held-out set (a tester's 200 most recent dictations of 12
 words or more from the reference app's history, its typed text as the
 target, its screen context, no past writing), a texting slice (128 of the
 owner's dictations into Messages and Telegram, with his learned style), the
-blind set (80 dictations the owner's judges compared) and `make site-check`
+blind set (80 dictations a tester's judges compared) and `make site-check`
 (12 demos and 7 traps: a texter's comma and capital, a list, a dash, a
 retraction, an unknown name, a field ending mid-sentence). Before is the
 previous brief, the rules' text as input and the old switches; after is
@@ -944,7 +1023,7 @@ the target has none ("stray").
 | E4B, before | 0.0731 | 89 | 0.147 | 0.073 | 11 of 19 | 9 |
 | **E4B, after** | **0.0729** | **77** | **0.151** | **0.073** | **14 of 19** | **0** |
 
-The texting slice against the owner's fingerprint (commas in 0.6% of his
+The texting slice against a tester's fingerprint (commas in 0.6% of his
 messages, a capital first letter in 97%): before, Max typed a comma in
 14.8% and a capital in 93.5%, E4B 3.9% and 33.3%; after, both 0% and 100%,
 by fixed code. Whisper's text as input, measured against the rules' text
@@ -965,7 +1044,7 @@ knows the cursor.
   over-corrections; Polish's glossary is the user's Dictionary only.
 - Checking meaning. The old projection and meaning guard kept Polish from
   ever changing a word it should not, and so from fixing most of what it
-  should; the owner preferred an occasional over-edit.
+  should; one tester preferred an occasional over-edit.
 - Rich text. Jott pastes plain text, so a list or a mention is characters,
   not the app's own formatting.
 - An editor for profiles.
@@ -991,6 +1070,21 @@ text to them (see "Pasting"); they are used for that paste and dropped. The walk
 child first, so the lowest text in the window (a chat's newest messages,
 next to its compose field) is read first and kept when the walk is cut
 short. Never Screen Recording, never a screenshot.
+
+**Who said what (Messages).** Messages on macOS 26 shows its conversation
+as one group, `TranscriptCollectionView`, with a group per message whose
+description reads "<sender>, <text>, <time>" and whose text is in a text
+area inside it; the user's own messages sit on the right. When the walk
+meets that group it reads the newest 40 messages (`MessagesTranscript`):
+the side by position (left is someone else, right is the user), the
+sender's name from the description (a group chat's people, a one-to-one
+chat's contact), the text from the text area. Polish then gets labeled
+lines ("Maya: are you coming", "Me: what time"), under "The
+conversation, newest last ("Me" is the user)"; when no side can be told,
+the window's text as before. Other apps (Slack, Mail, the web) give the
+window's text and the model infers who wrote what. This costs one more
+attribute per element (the identifier, asked with the role) and, inside
+the transcript only, each message's description and position.
 
 **What is never read.** Jott's own windows; apps without a bundle identifier;
 password managers and keychains (`ScreenContextPolicy.deniedBundleIdentifiers`:

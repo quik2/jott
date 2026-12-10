@@ -84,6 +84,23 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
   learning by itself, even if macOS makes Jott restart first. Jott never asks
   on its own. Received messages are never read.
 
+### Replies
+
+- Say "respond", "reply", "answer him" or "tell her I'm down but at 7" in a
+  conversation, on the same key, and Polish writes the message you would
+  send: a reply to what was said, in your voice and texting style, about as
+  short as you text. The model decides from your words and the conversation
+  whether you dictated the text or asked for it; "I'll respond to the email
+  tomorrow" is still typed as you said it.
+- In Messages, Jott now reads who said what (your messages on the right,
+  everyone else's on the left, with their names in a group chat), so Polish
+  sees "Maya: …" and "Me: …" instead of bare text.
+- A reply that is chatter ("Here's a reply:"), several options, in quotes,
+  or late types nothing, and the pill says "Couldn't write the reply.
+  Nothing was typed." A bare "respond" is never typed.
+- Polish with Max no longer sometimes types the rule-cleaned text after
+  writing empty thought channels over and over.
+
 ### Polish
 
 - An optional step after the rules: Polish lets an AI model that runs on the

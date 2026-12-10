@@ -482,8 +482,9 @@ private struct SetupPolishRow: View {
 
     private func subtitle(_ status: JotPolishStatus?) -> String {
         switch status {
-        case nil: return polish.mode == .off ? "Off. Turn it on under Writing." : "Ready. It tidies your sentences on this Mac."
-        case .needsDownload(let size)?: return "Tidies your sentences. The model is \(size)."
+        case nil: return polish.mode == .off ? "Off. Turn it on under Writing."
+            : "Ready. It tidies your sentences, and writes the reply when you say \u{201C}respond\u{201D}."
+        case .needsDownload(let size)?: return "Tidies your sentences and writes replies for you. The model is \(size)."
         case let other?: return other.message
         }
     }
@@ -531,7 +532,9 @@ struct SetupDone: View {
 
     var body: some View {
         SetupPage(title: "Just jot it.",
-                  message: "Hold \(services.settings.shortcut.spoken) in any app, say what\u{2019}s on your mind, and let go.") {
+                  message: "Hold \(services.settings.shortcut.spoken) in any app, say what\u{2019}s on your mind, and let go."
+                    + (services.polish.map { $0.mode != .off } == true
+                       ? " In a chat, say \u{201C}respond\u{201D} or \u{201C}tell them\u{2026}\u{201D} and Jott writes the reply in your voice." : "")) {
             SetupDoneArt()
         } extra: {
             Toggle(isOn: $openAtLogin) {

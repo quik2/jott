@@ -21,6 +21,7 @@ enum PolishTests {
         contextIsPlainText()
         pastWriting()
         deadlineAndSummary()
+        messagesOnRequest()
         drafting()
         settingsAndStatusLine()
         gateIsExclusive()
@@ -253,7 +254,8 @@ enum PolishTests {
         TestSupport.expectEqual(joined, "So if you change the context, it comes back.")
         TestSupport.expectEqual(PolishGuard.check(input: long, output: long + " " + long), .longer)
         TestSupport.expectEqual(typed(long, long.prefix(1).uppercased() + long.dropFirst() + ".").outcome, .polished)
-        TestSupport.expectEqual(PolishPrompt.maxReplyTokens(for: "one two three four five"), 71)
+        TestSupport.expectEqual(PolishPrompt.maxReplyTokens(for: (1...100).map { "word\($0)" }.joined(separator: " ")), 280)
+        TestSupport.expectEqual(PolishPrompt.maxReplyTokens(for: "one two three four five"), PolishPrompt.minReplyTokens)
     }
 
     private static func promptLayout() {
@@ -271,13 +273,19 @@ enum PolishTests {
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<transcript>\nHello.\n</transcript>\n"), "Hello.")
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<|channel>thought\n<channel|>Hello."), "Hello.")
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<|channel>thought\nI should answer"), "")
-        // Every example is itself a reply Jott would type.
+        // Every example is itself a reply Jott would type: a rewrite, or a message written on request.
         for example in PolishPrompt.examples {
             let input = RuleCleanup.clean(example.heard)
             let result = PolishStep.finish(input: input, reply: example.written, protectedTexts: [], inputProtected: [],
-                                           keepsCode: true)
-            TestSupport.expectEqual(result.outcome, .polished)
-            TestSupport.expectEqual(result.text, example.written)
+                                           keepsCode: true, composes: true)
+            if let message = PolishPrompt.composedMessage(example.written) {
+                // A good message, but never typed when the model hands it back word for word.
+                TestSupport.expectEqual(PolishGuard.checkMessage(request: input, message: message), nil)
+                TestSupport.expectEqual(result.outcome, .notComposed(PolishGuard.MessageRejection.notTheMessage.rawValue))
+            } else {
+                TestSupport.expectEqual(result.outcome, .polished)
+                TestSupport.expectEqual(result.text, example.written)
+            }
         }
         TestSupport.expectEqual(PolishPrompt.glossaryLine(["Jott", "jott", "  ", "Slack"]), "Jott, Slack")
     }
@@ -417,6 +425,89 @@ enum PolishTests {
         TestSupport.expectEqual(timings.summary,
                                 "audio 4.84 s · model wait 0.0 ms · decode 2.0 ms · whisper 334 ms · rules 0.4 ms · polish 412 ms · style personal casual")
         TestSupport.expectEqual(DictationTimings.audioSeconds(inSummary: timings.summary), 4.84)
+    }
+
+    /// "respond", "tell her I'm down": the model writes the message after
+    /// the marker, its own guard refuses chatter, and when none is written
+    /// nothing is typed, never the request.
+    private static func messagesOnRequest() {
+        func written(_ input: String, _ reply: String, composes: Bool = true) -> PolishStep.Result {
+            PolishStep.finish(input: input, reply: reply, protectedTexts: [], inputProtected: [], chat: true,
+                              composes: composes, fallback: ReplacementRules.Output(text: input.capitalized + ".", protected: []))
+        }
+        // The marker tells the code what the reply is; it is never typed.
+        TestSupport.expectEqual(PolishPrompt.composedMessage("<compose>\nI'm down but more like 8"), "I'm down but more like 8")
+        TestSupport.expectEqual(PolishPrompt.composedMessage("<|channel>thought\n<channel|><compose>\nSure what time"), "Sure what time")
+        TestSupport.expectEqual(PolishPrompt.composedMessage("I'll respond to the email tomorrow."), nil)
+        TestSupport.expectEqual(PolishPrompt.opensWithMarker("<comp"), nil)
+        TestSupport.expectEqual(PolishPrompt.opensWithMarker("<|chan"), nil)
+        TestSupport.expectEqual(PolishPrompt.opensWithMarker("<|channel>thought"), nil)
+        TestSupport.expectEqual(PolishPrompt.opensWithMarker("\n<compose>\nYe"), true)
+        TestSupport.expectEqual(PolishPrompt.opensWithMarker("I'll"), false)
+        TestSupport.expect(PolishPrompt.examples.contains { $0.written.hasPrefix(PolishPrompt.composeMarker + "\n") },
+                           "the examples show a message written on request")
+
+        // A message passes its own guard, as written (less dashes), protected nothing.
+        let reply = written("tell her I'm down but more like eight", "<compose>\nI'm down but more like 8 \u{2014} save me a seat")
+        TestSupport.expectEqual(reply.outcome, .composed)
+        TestSupport.expectEqual(reply.text, "I'm down but more like 8, save me a seat")
+        TestSupport.expectEqual(written("respond", "<compose>\nSure what time").outcome, .composed)
+        TestSupport.expectEqual(written("respond", "<compose>\n\u{1F602}").outcome, .composed)
+        // Not a message: nothing is typed.
+        for (bad, why) in [("<compose>\nHere's a quick reply: sounds good", PolishGuard.MessageRejection.notTheMessage),
+                           ("<compose>\nSure! Here's what you could say: sounds good", .notTheMessage),
+                           ("<compose>\nAs an AI, I can't text your friends.", .notTheMessage),
+                           ("<compose>\nTell her I'm down", .notTheMessage),
+                           ("<compose>\nRespond", .notTheMessage),
+                           ("<compose>\n\"Sounds good, see you there\"", .quoted),
+                           ("<compose>\nSounds good\nor\nSee you there", .options),
+                           ("<compose>\nOption 1: sounds good", .notTheMessage),
+                           ("<compose>\n", .empty),
+                           ("<compose>\nI'm down but I'll be there more like 8", .notTheMessage)] {
+            let result = written("respond", bad)
+            TestSupport.expectEqual(result.outcome, .notComposed(why.rawValue))
+            TestSupport.expectEqual(result.text, "")
+        }
+        // The dictation itself marked as a message is typed as dictation; a request echoed is not.
+        let echoed = written("basically I'm totally happy to help", "<compose>\nBasically I'm totally happy to help")
+        TestSupport.expectEqual(echoed.outcome, .polished)
+        TestSupport.expectEqual(echoed.text, "Basically I'm totally happy to help")
+        TestSupport.expectEqual(written("say I got it", "<compose>\nSay I got it").text, "")
+        // In an AI assistant everything is text to type: a "message" there is a broken reply.
+        let ai = written("respond", "<compose>\nSure what time", composes: false)
+        TestSupport.expectEqual(ai.outcome, .fellBack(.answered))
+        TestSupport.expectEqual(ai.text, "Respond.")
+
+        // A bare request is never typed when no message comes; a sentence about replying is.
+        for request in ["Respond.", "reply", "Reply to her.", "answer him please", "Respond to this message", "write back"] {
+            TestSupport.expect(PolishStep.isBareRequest(request), "a bare request: \(request)")
+        }
+        for sentence in ["I'll respond to the email tomorrow.", "respond to the email by Friday", "Reply all and cc Dana",
+                         "Can you answer the phone", "Sounds good"] {
+            TestSupport.expect(!PolishStep.isBareRequest(sentence), "not a request: \(sentence)")
+        }
+        let ruled = ReplacementRules.Output(text: "Respond.", protected: [])
+        TestSupport.expectEqual(PolishStep.withoutReply(.late, ruled: ruled, composing: false, composes: true),
+                                PolishStep.Result(text: "", outcome: .notComposed("late"), protected: []))
+        let said = ReplacementRules.Output(text: "Tell her I'm down.", protected: [])
+        TestSupport.expectEqual(PolishStep.withoutReply(.late, ruled: said, composing: true, composes: true).text, "")
+        TestSupport.expectEqual(PolishStep.withoutReply(.late, ruled: said, composing: false, composes: true),
+                                PolishStep.Result(text: "Tell her I'm down.", outcome: .skipped(.late), protected: []))
+        TestSupport.expectEqual(PolishStep.withoutReply(.notReady, ruled: ruled, composing: false, composes: false).text, "Respond.")
+        // A refused rewrite of a bare request is no better.
+        let refused = PolishStep.finish(input: "respond", reply: "Certainly! I can help with that.", protectedTexts: [],
+                                        inputProtected: [], composes: true, fallback: ruled)
+        TestSupport.expectEqual(refused.outcome, .notComposed(PolishGuard.Rejection.answered.rawValue))
+
+        // Its own budget, only for a dictation short enough to be a request.
+        TestSupport.expectEqual(PolishStep.composeDeadline(words: 1), PolishStep.composeDeadlineSmall)
+        TestSupport.expectEqual(PolishStep.composeDeadline(words: 1, large: true), PolishStep.composeDeadlineLarge)
+        TestSupport.expectEqual(PolishStep.composeDeadline(words: PolishStep.composeMaxWords + 1), nil)
+        TestSupport.expect(PolishPrompt.maxReplyTokens(for: "respond") >= PolishPrompt.minReplyTokens, "room for a message")
+        TestSupport.expect(!PolishStep.composes(in: .aiAndCode) && PolishStep.composes(in: .personal), "where messages are written")
+        TestSupport.expectEqual(PolishStep.summary(.composed, milliseconds: 900), "polish wrote a reply 900 ms")
+        TestSupport.expectEqual(PolishStep.summary(.notComposed("late"), milliseconds: 7000),
+                                "polish could not write a reply (late) 7000 ms")
     }
 
     /// Prompt-lookup drafting, what a request shares with the one before,

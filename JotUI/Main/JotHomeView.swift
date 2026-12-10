@@ -293,6 +293,12 @@ struct JotFirstRunCard: View {
                 .font(JotFont.make(.body))
                 .foregroundStyle(JotColor.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if services.polish.map({ $0.mode != .off }) == true {
+                Text("In a chat, say \u{201C}respond\u{201D} or \u{201C}tell them\u{2026}\u{201D} and Jott writes the reply in your voice.")
+                    .font(JotFont.make(.body))
+                    .foregroundStyle(JotColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, JotMetric.cardPaddingH)
         .padding(.vertical, JotMetric.cardPaddingV)
