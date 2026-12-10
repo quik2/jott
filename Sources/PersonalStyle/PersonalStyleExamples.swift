@@ -129,24 +129,111 @@ enum PersonalStyleExamples {
     }
 }
 
-/// The 3–5 kept messages most like a dictation. With the sentence
+/// The kept messages to show with a dictation. Half are the ones most like
+/// it in meaning (`mostSimilar`), half the ones most like it in form
+/// (`formScore`): about as long, the same kind of message (a question or
+/// not), and, for someone who leaves commas out, messages where most people
+/// would have put one and they did not, so the model sees the habit applied.
+/// Meaning: with the sentence
 /// embedding that made the stored vectors: cosine similarity. Without it
 /// (none on this Mac, another revision, no vectors): a fixed lexical
 /// similarity of words and letter trigrams. Ties keep the bank's order, so
 /// the result is deterministic. Pure apart from the embedder passed in.
 enum PersonalStyleRetrieval {
+    /// `count` examples, meaning first, then form; no near-repeats. Deterministic.
+    static func forDictation(_ text: String, in examples: [PersonalStyleExample], count: Int,
+                             embedder: (any SentenceEmbedder)?, embedding: String?,
+                             dropsCommas: Bool) -> [PersonalStyleExample] {
+        guard !examples.isEmpty, count > 0 else { return [] }
+        let meaning = meaningScores(to: text, in: examples, embedder: embedder, embedding: embedding)
+        var chosen = pick(count - count / 2, from: examples, by: meaning)
+        // Form: the best score first; among equals, the one closer in meaning.
+        let target = Form(text)
+        let form = examples.map { formScore(Form($0.text), target, dropsCommas: dropsCommas) }
+        let byForm = examples.indices.sorted { a, b in
+            if form[a] != form[b] { return form[a] > form[b] }
+            return meaning[a] != meaning[b] ? meaning[a] > meaning[b] : a < b
+        }
+        for index in byForm where chosen.count < count {
+            let candidate = examples[index]
+            let repeats = chosen.contains { $0.id == candidate.id || lexicalSimilarity($0.text, candidate.text) >= 0.9 }
+            if !repeats { chosen.append(candidate) }
+        }
+        return chosen
+    }
+
+    /// What a message looks like, apart from what it says.
+    struct Form: Equatable {
+        /// 0: up to 3 words, 1: up to 7, 2: up to 14, 3: longer (`PersonalStyleExamples.bucket`).
+        let length: Int
+        let question: Bool
+        let hasComma: Bool
+        /// A place where most writers put a comma (`commaPlace`).
+        let commaPlace: Bool
+
+        init(_ text: String) {
+            let words = PersonalStyleFingerprinting.words(in: text).map { $0.lowercased() }
+            length = words.count <= 3 ? 0 : words.count <= 7 ? 1 : words.count <= 14 ? 2 : 3
+            question = text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
+            hasComma = text.contains(",")
+            commaPlace = PersonalStyleRetrieval.commaPlace(words)
+        }
+    }
+
+    /// Two points for showing the comma habit where it shows, one for
+    /// length, one for the kind of message.
+    static func formScore(_ example: Form, _ dictation: Form, dropsCommas: Bool) -> Int {
+        var score = 0
+        if dropsCommas, example.commaPlace, !example.hasComma { score += 2 }
+        if abs(example.length - dictation.length) == 0 { score += 1 }
+        if example.question == dictation.question { score += 1 }
+        return score
+    }
+
+    /// Openers and sign-offs most writers set off with a comma ("Yeah, I'm
+    /// down", "Sounds good, bro").
+    static let commaOpeners: Set<String> = [
+        "yeah", "yes", "yep", "yup", "no", "nah", "nope", "ok", "okay", "oh", "well", "so", "hey", "hi", "hello",
+        "alright", "lol", "haha", "lmao", "omg", "sure", "thanks", "wait", "honestly", "also", "btw", "bro", "dude",
+        "man", "ugh", "wow", "nice", "bet", "ngl", "tbh", "idk", "anyway", "anyways", "actually", "damn",
+    ]
+    static let commaClosers: Set<String> = ["bro", "dude", "man", "lol", "haha", "lmao", "tho", "though", "too", "then"]
+    static let clauseJoiners: Set<String> = ["but", "so", "because", "bc", "though", "tho"]
+
+    /// Words with a place for a comma: an opener before at least two more
+    /// words, a sign-off after at least two, or "but", "so", "because" between
+    /// two clauses of at least two words each.
+    static func commaPlace(_ words: [String]) -> Bool {
+        guard words.count >= 3 else { return false }
+        if commaOpeners.contains(words[0]) { return true }
+        if let last = words.last, commaClosers.contains(last) { return true }
+        return words.indices.contains { index in
+            index >= 2 && index <= words.count - 3 && clauseJoiners.contains(words[index])
+        }
+    }
+
     static func mostSimilar(to text: String, in examples: [PersonalStyleExample], count: Int,
                             embedder: (any SentenceEmbedder)?, embedding: String?) -> [PersonalStyleExample] {
         guard !examples.isEmpty, count > 0 else { return [] }
+        return pick(count, from: examples, by: meaningScores(to: text, in: examples, embedder: embedder, embedding: embedding))
+    }
+
+    /// Each example's closeness in meaning to `text`.
+    static func meaningScores(to text: String, in examples: [PersonalStyleExample],
+                              embedder: (any SentenceEmbedder)?, embedding: String?) -> [Double] {
         var query: [Float]?
         if let embedder, let embedding, embedder.identifier == embedding,
            examples.contains(where: { $0.vector != nil }) {
             query = embedder.vector(for: text)
         }
-        let scores: [Double] = examples.map { example in
+        return examples.map { example in
             if let query, let vector = example.vector, vector.count == query.count { return cosine(query, vector) }
             return lexicalSimilarity(text, example.text) * (query == nil ? 1 : 0.5)
         }
+    }
+
+    /// The `count` best by `scores` (ties keep the bank's order), skipping near-repeats.
+    private static func pick(_ count: Int, from examples: [PersonalStyleExample], by scores: [Double]) -> [PersonalStyleExample] {
         let order = examples.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
         var chosen: [Int] = []
         for index in order where chosen.count < count {

@@ -189,4 +189,83 @@ enum PolishMetrics {
                           Double(caseOK) / Double(max(1, caseTotal)), flaggedRows, flagText.isEmpty ? "" : " (\(flagText))")
         }
     }
+
+    // MARK: - Formatting
+
+    /// What WER cannot see (it is lower case with punctuation stripped):
+    /// line breaks and lists, commas and the first letter's case, against
+    /// the target.
+    struct Formatting {
+        var rows = 0
+        var lineBreaksAgree = 0, listsAgree = 0, firstCaseAgree = 0, firstCaseRows = 0
+        var hypothesisCommas = 0, targetCommas = 0, hypothesisWords = 0, targetWords = 0
+        /// Commas after a word the target writes with no mark after it.
+        var strayCommas = 0
+
+        mutating func add(hypothesis: String, target: String) {
+            guard !target.isEmpty else { return }
+            rows += 1
+            if hypothesis.contains("\n") == target.contains("\n") { lineBreaksAgree += 1 }
+            if Formatting.isList(hypothesis) == Formatting.isList(target) { listsAgree += 1 }
+            if let h = hypothesis.first(where: \.isLetter), let t = target.first(where: \.isLetter) {
+                firstCaseRows += 1
+                if h.isUppercase == t.isUppercase { firstCaseAgree += 1 }
+            }
+            hypothesisCommas += hypothesis.filter { $0 == "," }.count
+            targetCommas += target.filter { $0 == "," }.count
+            hypothesisWords += PolishText.words(hypothesis).count
+            targetWords += PolishText.words(target).count
+            let h = PolishMetrics.punctuationTokens(hypothesis), r = PolishMetrics.punctuationTokens(target)
+            for block in SequenceMatcher(h.map(\.word), r.map(\.word)).matchingBlocks() {
+                for k in 0..<block.size where h[block.i + k].mark == "," && r[block.j + k].mark.isEmpty { strayCommas += 1 }
+            }
+        }
+
+        /// Two or more lines that start like list items ("- ", "• ", "1. ").
+        static func isList(_ text: String) -> Bool {
+            text.split(whereSeparator: \.isNewline).filter {
+                $0.trimmingCharacters(in: .whitespaces).range(of: #"^([-•*]|\d+[.)])\s"#, options: .regularExpression) != nil
+            }.count >= 2
+        }
+
+        func line(_ name: String) -> String {
+            let n = Double(max(1, rows))
+            let label = name.padding(toLength: max(22, name.count), withPad: " ", startingAt: 0)
+            return label + String(format: " line breaks agree %.3f lists agree %.3f first letter agrees %.3f commas/100w %.1f (target %.1f) stray commas %d",
+                                  Double(lineBreaksAgree) / n, Double(listsAgree) / n,
+                                  Double(firstCaseAgree) / Double(max(1, firstCaseRows)),
+                                  100 * Double(hypothesisCommas) / Double(max(1, hypothesisWords)),
+                                  100 * Double(targetCommas) / Double(max(1, targetWords)), strayCommas)
+        }
+    }
+
+    /// Personal messages as the texting fingerprint counts them: how many
+    /// have a comma, how many start with a capital (of those that start with
+    /// a letter, not counting "I"), how many end with a full stop, and dashes.
+    struct Texting {
+        var rows = 0, withComma = 0, letterStarts = 0, capitalStarts = 0, fullStops = 0, dashes = 0, semicolons = 0
+
+        mutating func add(_ text: String) {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            rows += 1
+            if text.contains(",") { withComma += 1 }
+            if text.contains("\u{2014}") || text.contains("\u{2013}") { dashes += 1 }
+            if text.contains(";") { semicolons += 1 }
+            if text.hasSuffix("."), !text.hasSuffix("..") { fullStops += 1 }
+            let first = text.prefix { !$0.isWhitespace }.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            if text.first?.isLetter == true, !["i", "i'm", "i'll", "i'd", "i've"].contains(first.filter { $0.isLetter || $0 == "'" }) {
+                letterStarts += 1
+                if text.first?.isUppercase == true { capitalStarts += 1 }
+            }
+        }
+
+        func line(_ name: String) -> String {
+            let n = Double(max(1, rows))
+            return name + String(format: ": %d rows, with a comma %.1f%%, capital start %.1f%%, final full stop %.1f%%, with a dash %d, with a semicolon %d",
+                                 rows, 100 * Double(withComma) / n,
+                                 100 * Double(capitalStarts) / Double(max(1, letterStarts)), 100 * Double(fullStops) / n,
+                                 dashes, semicolons)
+        }
+    }
 }

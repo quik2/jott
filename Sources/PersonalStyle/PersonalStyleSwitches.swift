@@ -1,9 +1,9 @@
 import Foundation
 
 /// The hint's word-level switches, carried out by fixed code after Polish
-/// and the Style rules: the pronoun "I" in lower case, contractions without
-/// their apostrophe, and the user's habitual abbreviations ("right now" →
-/// "rn"). Each is a fixed substitution of the user's own habit, measured
+/// and the Style rules: the pronoun "I" in lower case or always capital,
+/// contractions without their apostrophe or always with it, and the user's
+/// habitual abbreviations ("right now" → "rn"). Each is a fixed substitution of the user's own habit, measured
 /// from their messages; nothing here comes from a model. A replacement's
 /// text and the Dictionary's words are never changed. Pure; the test
 /// runner compiles this file.
@@ -15,10 +15,15 @@ enum PersonalStyleSwitches {
     static func apply(_ text: String, hint: PersonalStyleHint, protected: [Range<Int>] = [],
                       dictionary: [String] = []) -> String {
         var edited = Edited(text: text, protected: utf16Ranges(protected, in: text) + dictionaryRanges(dictionary, in: text))
-        if !hint.abbreviations.isEmpty { edited = abbreviate(edited, hint.abbreviations, lowercaseStart: hint.lowercaseStart) }
-        // The pronoun before the apostrophes: "I'm" → "i'm" → "im".
-        if hint.lowercaseI { edited = lowercasePronoun(edited) }
-        if hint.dropApostrophes { edited = withoutApostrophes(edited) }
+        if !hint.abbreviations.isEmpty {
+            edited = abbreviate(edited, hint.abbreviations, lowercaseStart: hint.lowercaseStart == true)
+        }
+        // Apostrophes back before the pronoun ("im" → "i'm" → "I'm"); the
+        // pronoun before they go ("I'm" → "i'm" → "im").
+        if hint.dropApostrophes == false { edited = withApostrophes(edited) }
+        if hint.lowercaseI == true { edited = lowercasePronoun(edited) }
+        if hint.lowercaseI == false { edited = capitalPronoun(edited) }
+        if hint.dropApostrophes == true { edited = withoutApostrophes(edited) }
         return edited.text
     }
 
@@ -69,8 +74,29 @@ enum PersonalStyleSwitches {
         }
     }
 
+    /// "dont" → "don't" for the contractions whose apostrophe-free spelling
+    /// is not another word, keeping the first letter's case.
+    private static func withApostrophes(_ edited: Edited) -> Edited {
+        substitute(bareWord, in: edited) { match, ns in
+            let word = ns.substring(with: match.range)
+            let lower = word.lowercased()
+            guard PersonalStyleFingerprinting.contractions.contains(lower), word.dropFirst() == lower.dropFirst() else {
+                return nil
+            }
+            let cut: Int
+            if lower == "im" || lower.hasSuffix("nt") || lower.hasSuffix("s") || lower.hasSuffix("m") { cut = 1 }
+            else { cut = 2 }  // "re", "ve", "ll"
+            return String(word.dropLast(cut)) + "'" + String(word.suffix(cut))
+        }
+    }
+
     private static func lowercasePronoun(_ edited: Edited) -> Edited {
         substitute(pronoun, in: edited) { _, _ in "i" }
+    }
+
+    /// "i", "i'm", "i'll", "i'd", "i've" with a capital I.
+    private static func capitalPronoun(_ edited: Edited) -> Edited {
+        substitute(lowerPronoun, in: edited) { _, _ in "I" }
     }
 
     // MARK: - Helpers
@@ -130,6 +156,10 @@ enum PersonalStyleSwitches {
     }
 
     private static let contraction = try! NSRegularExpression(pattern: "[\\p{L}]+['\u{2019}][\\p{L}]+")
+    private static let bareWord = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}'\u{2019}])\\p{L}+(?![\\p{L}\\p{N}'\u{2019}])")
+    /// A lower-case "i" on its own or before 'm, 'll, 'd, 've; not "i.e.".
+    private static let lowerPronoun = try! NSRegularExpression(
+        pattern: "(?<![\\p{L}\\p{N}'\u{2019}.])i(?=(['\u{2019}](m|ll|d|ve)(?![\\p{L}]))|(?![\\p{L}\\p{N}'\u{2019}])(?!\\.\\p{L}))")
     private static let pronoun = try! NSRegularExpression(
         pattern: "(?<![\\p{L}\\p{N}'\u{2019}])I(?=(['\u{2019}](m|ll|d|ve)(?![\\p{L}]))|(?![\\p{L}\\p{N}'\u{2019}]))")
 }

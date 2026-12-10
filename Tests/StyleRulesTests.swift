@@ -56,6 +56,7 @@ enum StyleRulesTests {
         emojiAndNonEnglish()
         openers()
         wordGuard()
+        shapes()
         appKinds()
         styleStorage()
         timingsSummary()
@@ -183,6 +184,53 @@ enum StyleRulesTests {
         TestSupport.expect(!StyleRules.sameWords("Hey you", "Hey"), "A dropped word counts")
         TestSupport.expect(!StyleRules.sameWords("a b", "b a"), "Order counts")
         TestSupport.expectEqual(StyleRules.words("Let's do 12."), ["let", "s", "do", "12"])
+    }
+
+    /// The texting style's habits, one dimension at a time.
+    private static func shapes() {
+        func shaped(_ shape: StyleRules.Shape, _ text: String, dictionary: [String] = [], protected: [Range<Int>] = [],
+                    file: StaticString = #filePath, line: UInt = #line) -> String {
+            let result = StyleRules.styled(shape, to: text, dictionary: dictionary, protected: protected, names: none).text
+            TestSupport.expect(StyleRules.sameWords(text, result), "Words changed: \(text) -> \(result)", file: file, line: line)
+            return result
+        }
+        let noCommas = StyleRules.Shape(commas: .dropAll)
+        // Every comma, wherever it is.
+        TestSupport.expectEqual(shaped(noCommas, "Alright bro, sounds good \u{1F525}"), "Alright bro sounds good \u{1F525}")
+        TestSupport.expectEqual(shaped(noCommas, "Off at 5:30, gotta drop the dog, so 6:30?"), "Off at 5:30 gotta drop the dog so 6:30?")
+        // Lists read fine without them in a text ...
+        TestSupport.expectEqual(shaped(noCommas, "Grab eggs, milk, bread and butter"), "Grab eggs milk bread and butter")
+        // ... but not numbers, which would run together.
+        TestSupport.expectEqual(shaped(noCommas, "It costs 1,000 and we need 6, 7 or 8 chairs"), "It costs 1,000 and we need 6, 7 or 8 chairs")
+        TestSupport.expectEqual(shaped(noCommas, "ok,see you"), "ok see you")
+        TestSupport.expectEqual(shaped(noCommas, "Wait,\nno"), "Wait\nno")
+        // A Dictionary phrase and a replacement keep theirs.
+        TestSupport.expectEqual(shaped(noCommas, "Lunch at Smith, Jones today, ok", dictionary: ["Smith, Jones"]),
+                                "Lunch at Smith, Jones today ok")
+        let text = "Meet at The Corner, Inc. later, ok"
+        let start = Array(text).firstIndex(of: "T")!
+        TestSupport.expectEqual(shaped(noCommas, text, protected: [start..<start + 16]), "Meet at The Corner, Inc. later ok")
+
+        // A capital at every sentence start, but not where the word has its own case.
+        let capital = StyleRules.Shape(starts: .capital)
+        TestSupport.expectEqual(shaped(capital, "alright. see you then? sure"), "Alright. See you then? Sure")
+        TestSupport.expectEqual(shaped(capital, "iPhone is fine. jot.app@example.com wrote"), "iPhone is fine. jot.app@example.com wrote")
+        TestSupport.expectEqual(shaped(capital, "quellix is down", dictionary: ["quellix"]), "quellix is down")
+        TestSupport.expectEqual(shaped(capital, "\u{1F525} nice"), "\u{1F525} nice")
+
+        // A full stop for someone who always ends with one; never after ? ! or an emoji.
+        let stop = StyleRules.Shape(finalStop: .add)
+        TestSupport.expectEqual(shaped(stop, "See you at 6"), "See you at 6.")
+        TestSupport.expectEqual(shaped(stop, "See you?"), "See you?")
+        TestSupport.expectEqual(shaped(stop, "Nice \u{1F525}"), "Nice \u{1F525}")
+        TestSupport.expectEqual(shaped(stop, "Done."), "Done.")
+
+        // The three Styles are three shapes.
+        for style in DictationStyle.allCases {
+            let sample = "Hey, are you free for lunch? Let's do 12."
+            TestSupport.expectEqual(StyleRules.styled(StyleRules.Shape(style), to: sample, names: none).text,
+                                    StyleRules.apply(style, to: sample, names: none))
+        }
     }
 
     private static func appKinds() {

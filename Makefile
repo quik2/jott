@@ -449,7 +449,9 @@ POLISH_EVAL_SOURCES = \
 	Sources/Cleanup/AppKindTable.swift \
 	Sources/Cleanup/Replacements.swift \
 	Sources/Cleanup/RuleCleanup.swift \
+	Sources/Cleanup/SpokenEmoji.swift \
 	Sources/Cleanup/StyleRules.swift \
+	Sources/Cleanup/StyleStep.swift \
 	Sources/Polish/PolishProfiles.swift \
 	Sources/Polish/GPUGate.swift \
 	Sources/Polish/PolishGuard.swift \
@@ -464,6 +466,7 @@ POLISH_EVAL_SOURCES = \
 	Sources/PersonalStyle/PersonalStyleLearner.swift \
 	Sources/PersonalStyle/PersonalStylePrivacy.swift \
 	Sources/PersonalStyle/PersonalStyleStore.swift \
+	Sources/PersonalStyle/PersonalStyleSwitches.swift \
 	Sources/AppName.swift \
 	Sources/ScreenContext/ScreenContext.swift \
 	Sources/Transcription/DictationTimings.swift \

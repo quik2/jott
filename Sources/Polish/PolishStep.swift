@@ -51,6 +51,28 @@ enum PolishStep {
 
     // MARK: - The reply
 
+    // MARK: - The input
+
+    /// What the model is given: Whisper's own text with the spoken emoji
+    /// applied, not the rules' text. The rules' punctuation anchored the
+    /// model ("Alright bro," kept its comma, "6:15, no wait, 6:30" its
+    /// correction), and measured on 200 held-out dictations the model did
+    /// better from Whisper's text with both models (docs/DESIGN.md,
+    /// "Measured"). The rules' text is still what a refusal types.
+    static func modelInput(whisper: String) -> String {
+        SpokenEmoji.apply(whisper.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The model's input with the replacements applied: Whisper's text
+    /// (`modelInput`), unless a replacement found in the rules' text is not
+    /// found in it (a filler between a phrase's words), and then the rules'
+    /// text, so no replacement is lost.
+    static func replacedInput(whisper: String, ruled: ReplacementRules.Output,
+                              replacements: [DictionaryReplacement]) -> ReplacementRules.Output {
+        let raw = ReplacementRules.apply(replacements, to: modelInput(whisper: whisper))
+        return raw.protected.count == ruled.protected.count ? raw : ruled
+    }
+
     struct Result: Equatable {
         let text: String
         let outcome: Outcome
@@ -61,18 +83,29 @@ enum PolishStep {
     /// Turns the model's reply into the text to type. `input` is what the
     /// model was given (the rule-cleaned text with replacements applied);
     /// `protectedTexts` are the replacements' `written` texts in `input`, in order.
-    /// The reply is typed as the model wrote it unless the guard finds it
+    /// The reply is typed as the model wrote it (less markup and dashes,
+    /// `withoutMarkup`, `plainPunctuation`) unless the guard finds it
     /// broken; then the input is typed, never a part of the reply.
+    /// `dictionary`: the Dictionary's words. `chat`: personal or work
+    /// messages, where a semicolon reads stiff. `fallback`: what a refusal
+    /// types when it is not `input` (the rules' text, when the model was
+    /// given Whisper's).
     static func finish(
         input: String,
         reply: String,
         protectedTexts: [String],
         inputProtected: [Range<Int>],
-        keepsCode: Bool = false
+        keepsCode: Bool = false,
+        dictionary: [String] = [],
+        chat: Bool = false,
+        fallback: ReplacementRules.Output? = nil
     ) -> Result {
-        let cleaned = withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode)
+        let cleaned = withDictatedEmoji(
+            plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
+                             input: input, dictionary: dictionary, chat: chat),
+            input: input)
         if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
-            return Result(text: input, outcome: .fellBack(why), protected: inputProtected)
+            return Result(text: fallback?.text ?? input, outcome: .fellBack(why), protected: fallback?.protected ?? inputProtected)
         }
         return Result(text: cleaned, outcome: .polished, protected: ranges(of: protectedTexts, in: cleaned))
     }
@@ -98,6 +131,87 @@ enum PolishStep {
                 .replacingOccurrences(of: "*", with: "")
         }
         return text
+    }
+
+    /// An emoji the speaker said ("sounds good fire emoji") is as deliberate
+    /// as a word, but a model told someone "hardly ever uses emoji" may leave
+    /// it out. The emoji that end the dictation, when the reply has none of
+    /// them, go back at the reply's end (in place of a final full stop).
+    static func withDictatedEmoji(_ reply: String, input: String) -> String {
+        var tail = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = tail.last, ".!?".contains(last) || last.isWhitespace { tail.removeLast() }
+        var emoji: [Character] = []
+        while let last = tail.last, last.isEmojiLike {
+            emoji.insert(last, at: 0)
+            tail.removeLast()
+            while tail.last?.isWhitespace == true { tail.removeLast() }
+        }
+        guard !emoji.isEmpty, !emoji.contains(where: { reply.contains($0) }) else { return reply }
+        var text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return reply }
+        if text.hasSuffix("."), !text.hasSuffix("..") { text.removeLast() }
+        return text + " " + String(emoji)
+    }
+
+    /// Personal and work messages: casual places, where a semicolon reads stiff.
+    static func isChat(_ kind: AppKind) -> Bool { kind == .personal || kind == .work }
+
+    /// Hardly anyone types an em dash, and models love one: an em or en dash
+    /// the dictation did not have (nor a Dictionary entry) becomes the plain
+    /// punctuation the sentence needs, the words untouched. Between digits a
+    /// hyphen ("6-8"); at a line's start a list dash ("- "); at the end,
+    /// nothing; before a capital (a new sentence), a full stop; otherwise a
+    /// comma ("the dashboard, which is down, needs"). In a chat a semicolon
+    /// the dictation did not have becomes a full stop, the next word
+    /// capitalised (Style and the texting style decide case afterwards).
+    static func plainPunctuation(_ reply: String, input: String, dictionary: [String] = [], chat: Bool = false) -> String {
+        var text = reply
+        let dashes = "\u{2014}\u{2013}"
+        let dictated = input.contains(where: { dashes.contains($0) })
+            || dictionary.contains { $0.contains(where: { dashes.contains($0) }) }
+        if !dictated, text.contains(where: { dashes.contains($0) }) {
+            text = text.replacingOccurrences(of: "(?m)^([ \\t]*)[\u{2014}\u{2013}][ \\t]*", with: "$1- ", options: .regularExpression)
+                .replacingOccurrences(of: "(?<=\\d)[ \\t]*[\u{2014}\u{2013}][ \\t]*(?=\\d)", with: "-", options: .regularExpression)
+                .replacingOccurrences(of: "[ \\t]*[\u{2014}\u{2013}][ \\t]*(?=\\n|$)", with: "", options: .regularExpression)
+            text = joinedAtMarks(text, pattern: "[ \\t]*[\u{2014}\u{2013}]+[ \\t]*", fullStopBeforeCapital: true)
+        }
+        if chat, !input.contains(";"), text.contains(";") {
+            text = joinedAtMarks(text.replacingOccurrences(of: "[ \\t]*;[ \\t]*(?=\\n|$)", with: "", options: .regularExpression),
+                                 pattern: "[ \\t]*;[ \\t]*", fullStopEverywhere: true)
+        }
+        return text
+    }
+
+    /// Each match of `pattern` (a mark between words) as ", " or ". ": a full
+    /// stop where a new sentence starts (or every time), nothing more where
+    /// the text before already ends in punctuation.
+    private static func joinedAtMarks(_ text: String, pattern: String, fullStopBeforeCapital: Bool = false,
+                                      fullStopEverywhere: Bool = false) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let ns = text as NSString
+        var output = "", last = 0
+        var capitalizeAt: Int?
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            output += ns.substring(with: NSRange(location: last, length: match.range.location - last))
+            last = match.range.location + match.range.length
+            let after = ns.substring(from: last)
+            let next = after.first
+            let nextWord = after.prefix { !$0.isWhitespace }
+            let newSentence = fullStopEverywhere || (fullStopBeforeCapital && next?.isUppercase == true
+                && !["I", "I'm", "I'll", "I'd", "I've"].contains(String(nextWord.filter { $0.isLetter || $0 == "'" })))
+            if let end = output.last, ".,;:!?".contains(end) {
+                output += " "
+            } else {
+                output += newSentence ? ". " : ", "
+                if newSentence { capitalizeAt = (output as NSString).length }
+            }
+            if let at = capitalizeAt, at == (output as NSString).length, let first = next, first.isLowercase {
+                output += first.uppercased()
+                last += (String(first) as NSString).length
+            }
+            capitalizeAt = nil
+        }
+        return output + ns.substring(from: last)
     }
 
     /// Character offsets of each text, found in order without overlapping.

@@ -20,6 +20,7 @@ enum PersonalStyleTests {
         privacyStripping()
         exampleSelection()
         retrievalOrdering()
+        retrievalByForm()
         hintsOnlyForMessaging()
         switchesApplyHabits()
         switchesLeaveProtectedTextAlone()
@@ -28,6 +29,8 @@ enum PersonalStyleTests {
         pipelineHintOnlyForMessaging()
         pipelineSwitchesRunAfterStyle()
         pipelineSwitchesRunWithPolishOff()
+        measuredHabitsWinOverTheStyle()
+        switchThresholds()
         pipelineOtherAppsUnchanged()
         storageVersioningAndDeletion()
         databaseAccess()
@@ -223,7 +226,8 @@ enum PersonalStyleTests {
         let profile = PersonalStyleProfile(learnedAt: date(0), analysedCount: 200, fingerprint: f, description: description,
                                            embedding: nil, examples: [])
         let hint = PersonalStyleHints.hint(for: .personal, dictation: "see you soon", profile: profile)!
-        TestSupport.expect(hint.lowercaseStart && hint.dropFinalPeriod && hint.lowercaseI && hint.dropApostrophes, "all switches on")
+        TestSupport.expect(hint.lowercaseStart == true && hint.dropFinalPeriod == true && hint.lowercaseI == true
+                           && hint.dropApostrophes == true && hint.dropCommas == true, "all habits settled on")
         TestSupport.expectEqual(Set(PersonalStyleHints.usualEmojis(f)), ["\u{1F62D}", "\u{1F480}"])
         TestSupport.expect(hint.abbreviations.contains { $0.abbreviation == "rn" }, "rn is a habit")
         TestSupport.expect(!hint.abbreviations.contains { $0.abbreviation == "lol" }, "lol has no phrase to replace")
@@ -251,7 +255,11 @@ enum PersonalStyleTests {
         let profile = PersonalStyleProfile(learnedAt: date(0), analysedCount: 100, fingerprint: f, description: description,
                                            embedding: nil, examples: [])
         let hint = PersonalStyleHints.hint(for: .personal, dictation: "x", profile: profile)!
-        TestSupport.expect(!hint.lowercaseStart && !hint.dropFinalPeriod && !hint.lowercaseI && !hint.dropApostrophes, "all switches off")
+        // Settled the other way: always a capital, a full stop, "I" and the apostrophe.
+        TestSupport.expect(hint.lowercaseStart == false && hint.dropFinalPeriod == false && hint.lowercaseI == false
+                           && hint.dropApostrophes == false, "all habits settled off")
+        // Commas in 30% of messages: neither always nor never, so the Style decides.
+        TestSupport.expectEqual(hint.dropCommas, nil)
         TestSupport.expect(PersonalStyleHints.usualEmojis(f).isEmpty && hint.abbreviations.isEmpty, "no usual emoji, nothing abbreviated")
     }
 
@@ -419,6 +427,47 @@ enum PersonalStyleTests {
         TestSupport.expectApproximatelyEqual(PersonalStyleRetrieval.cosine([1, 0], [0, 1]), 0)
     }
 
+    /// Two by meaning, two by form: about as long, the same kind of message
+    /// and, for someone who leaves commas out, a place where most people
+    /// would put one and they did not.
+    private static func retrievalByForm() {
+        let texts = [
+            "the park was packed today",            // meaning
+            "we should go to the park sometime",    // meaning
+            "Yeah I'm down but I gotta leave by 9", // form: a comma place, no comma
+            "Ok sounds good see u there",           // form: a comma place, no comma
+            "Yeah, sounds good",                    // a comma place, with the comma
+            "lunch?",
+            "what time works",
+        ]
+        let embedder = StubEmbedder()
+        let examples = texts.enumerated().map {
+            PersonalStyleExample(id: "e\($0.offset)", text: $0.element, vector: embedder.vector(for: $0.element))
+        }
+        let dictation = "yeah so I'll be at the park in ten minutes but I can't stay long"
+        let picked = PersonalStyleRetrieval.forDictation(dictation, in: examples, count: 4, embedder: embedder,
+                                                         embedding: "stub-1", dropsCommas: true)
+        TestSupport.expectEqual(picked.map(\.text), ["the park was packed today", "we should go to the park sometime",
+                                                     "Yeah I'm down but I gotta leave by 9", "Ok sounds good see u there"])
+        // Deterministic.
+        TestSupport.expectEqual(PersonalStyleRetrieval.forDictation(dictation, in: examples, count: 4, embedder: embedder,
+                                                                    embedding: "stub-1", dropsCommas: true), picked)
+        // Without the comma habit, form is length and kind of message only.
+        let question = PersonalStyleRetrieval.forDictation("what time is lunch?", in: examples, count: 2, embedder: nil,
+                                                           embedding: nil, dropsCommas: false)
+        TestSupport.expectEqual(question.count, 2)
+        TestSupport.expect(question.contains { $0.text == "lunch?" }, "a question for a question: \(question.map(\.text))")
+        // The comma places.
+        func place(_ text: String) -> Bool { PersonalStyleRetrieval.Form(text).commaPlace }
+        TestSupport.expect(place("Yeah I'm down") && place("sounds good bro") && place("I'm in but only for an hour"), "comma places")
+        TestSupport.expect(!place("see you soon") && !place("ok cool") && !place("but why"), "no comma place")
+        // Fewer examples than asked: all of them, once.
+        TestSupport.expectEqual(PersonalStyleRetrieval.forDictation("x", in: Array(examples.prefix(3)), count: 4, embedder: nil,
+                                                                    embedding: nil, dropsCommas: true).count, 3)
+        TestSupport.expect(PersonalStyleRetrieval.forDictation("x", in: [], count: 4, embedder: nil, embedding: nil,
+                                                               dropsCommas: true).isEmpty, "empty bank")
+    }
+
     private static func hintsOnlyForMessaging() {
         let f = PersonalStyleFingerprinting.fingerprint(messages(lowercaseTexts), lexicon: lexicon)
         let examples = (0..<8).map { PersonalStyleExample(id: "e\($0)", text: "example number \($0) at the park") }
@@ -445,10 +494,10 @@ enum PersonalStyleTests {
     }
 
     private static func switchesApplyHabits() {
-        func hint(_ abbreviations: [(String, String?, Int)], lowercaseI: Bool = false, dropApostrophes: Bool = false,
+        func hint(_ abbreviations: [(String, String?, Int)], lowercaseI: Bool? = nil, dropApostrophes: Bool? = nil,
                   lowercaseStart: Bool = true) -> PersonalStyleHint {
             PersonalStyleHint(description: "", examples: [], lowercaseStart: lowercaseStart, dropFinalPeriod: true,
-                              lowercaseI: lowercaseI, dropApostrophes: dropApostrophes,
+                              dropCommas: nil, lowercaseI: lowercaseI, dropApostrophes: dropApostrophes,
                               abbreviations: abbreviations.map { PersonalStyleAbbreviation(abbreviation: $0.0, count: $0.2, expansion: $0.1, rate: 0.9) })
         }
         let habits = hint([("rn", "right now", 30), ("idk", "i don't know", 9), ("u", "you", 40), ("ty", "thank you", 6),
@@ -463,7 +512,14 @@ enum PersonalStyleTests {
         let capitals = hint([("rn", "right now", 30)], lowercaseStart: false)
         TestSupport.expectEqual(PersonalStyleSwitches.apply("Right now. Not right now.", hint: capitals), "Rn. Not rn.")
         TestSupport.expectEqual(PersonalStyleSwitches.lowercasePronoun("I think I'll go, Ian said I'd"), "i think i'll go, Ian said i'd")
-        // Off switches change nothing.
+        // Settled the other way: always "I" and always the apostrophe.
+        let careful = hint([], lowercaseI: false, dropApostrophes: false, lowercaseStart: false)
+        TestSupport.expectEqual(PersonalStyleSwitches.apply("i think im late, i'll call. dont wait, youre fine", hint: careful),
+                                "I think I'm late, I'll call. don't wait, you're fine")
+        TestSupport.expectEqual(PersonalStyleSwitches.apply("i.e. the pi is ok, so am i.", hint: careful), "i.e. the pi is ok, so am I.")
+        TestSupport.expectEqual(PersonalStyleSwitches.apply("Dont, cant, theyre, wouldve, its, well, DONT", hint: careful),
+                                "Don't, can't, they're, would've, its, well, DONT")
+        // Unsettled switches change nothing.
         let none = hint([])
         TestSupport.expectEqual(PersonalStyleSwitches.apply("I don't know right now", hint: none), "I don't know right now")
     }
@@ -475,10 +531,10 @@ enum PersonalStyleTests {
         func nameRanges(in text: String) -> [Range<String.Index>] { [] }
     }
 
-    static func habits(_ abbreviations: [(String, String)] = [], lowercaseStart: Bool = false, dropFinalPeriod: Bool = false,
-                       lowercaseI: Bool = false, dropApostrophes: Bool = false) -> PersonalStyleHint {
+    static func habits(_ abbreviations: [(String, String)] = [], lowercaseStart: Bool? = nil, dropFinalPeriod: Bool? = nil,
+                       dropCommas: Bool? = nil, lowercaseI: Bool? = nil, dropApostrophes: Bool? = nil) -> PersonalStyleHint {
         PersonalStyleHint(description: "Writes in lowercase.", examples: ["omw"], lowercaseStart: lowercaseStart,
-                          dropFinalPeriod: dropFinalPeriod, lowercaseI: lowercaseI,
+                          dropFinalPeriod: dropFinalPeriod, dropCommas: dropCommas, lowercaseI: lowercaseI,
                           dropApostrophes: dropApostrophes,
                           abbreviations: abbreviations.map { PersonalStyleAbbreviation(abbreviation: $0.0, count: 20, expansion: $0.1, rate: 0.9) })
     }
@@ -542,7 +598,7 @@ enum PersonalStyleTests {
         // Polish off: the switches only, and the embedding is not loaded.
         let switches = library.styleHint(for: .personal, dictation: "")!
         TestSupport.expect(switches.examples.isEmpty, "no examples without a dictation")
-        TestSupport.expect(switches.lowercaseStart, "the switches are there")
+        TestSupport.expect(switches.lowercaseStart == true, "the switches are there")
         TestSupport.expectEqual(made, 0)
         // Polish on: the examples most like the dictation.
         TestSupport.expectEqual(library.styleHint(for: .personal, dictation: "lunch at noon")!.examples.first, "lunch?")
@@ -556,7 +612,7 @@ enum PersonalStyleTests {
                                       names: NoNames())
             if kind == .personal {
                 TestSupport.expectEqual(out.text, "im busy rn, idk")
-                TestSupport.expectEqual(out.note, "personal veryCasual + texting style")
+                TestSupport.expectEqual(out.note, "personal formal + texting style")
             } else {
                 // A hint handed over for another kind of app is ignored.
                 TestSupport.expectEqual(out.text, text.text)
@@ -587,14 +643,14 @@ enum PersonalStyleTests {
     }
 
     private static func pipelineSwitchesRunWithPolishOff() {
-        // No profile (Polish off): the switches still apply, and the texting
-        // style makes the Style more casual on its own.
+        // No profile (Polish off): the switches still apply. Each settled
+        // habit replaces that one habit of the Style; the rest is the Style's.
         let hint = habits([("rn", "right now")], dropFinalPeriod: true, lowercaseI: true)
         let text = ReplacementRules.Output(text: "Hey, I'm busy right now.", protected: [])
         let out = StyleStep.apply(text, kind: .personal, chosen: .formal, hint: hint, dictionary: [], names: NoNames())
-        TestSupport.expectEqual(out.text, "Hey i'm busy rn")
-        TestSupport.expectEqual(out.style, .casual)
-        // Never less casual than chosen.
+        TestSupport.expectEqual(out.text, "Hey, i'm busy rn")
+        TestSupport.expectEqual(out.style, .formal)
+        // Very casual fills what the texting style did not settle.
         let chosenVeryCasual = StyleStep.apply(text, kind: .personal, chosen: .veryCasual, hint: hint,
                                                dictionary: [], names: NoNames())
         TestSupport.expectEqual(chosenVeryCasual.style, .veryCasual)
@@ -603,6 +659,78 @@ enum PersonalStyleTests {
         let none = StyleStep.apply(text, kind: .personal, chosen: .formal, hint: nil, dictionary: [], names: NoNames())
         TestSupport.expectEqual(none.text, text.text)
         TestSupport.expectEqual(none.note, "personal formal")
+    }
+
+    /// The measured style wins over the Writing page's Style, one habit at a
+    /// time; the Style decides only what the measurement leaves open.
+    private static func measuredHabitsWinOverTheStyle() {
+        let said = ReplacementRules.Output(text: "alright bro, sounds good \u{1F525}", protected: [])
+        // The owner's real failure: capitals 97%, commas 0.6%, full stops 0.3%.
+        let capitalNoCommas = habits(lowercaseStart: false, dropFinalPeriod: true, dropCommas: true, lowercaseI: false)
+        for chosen in DictationStyle.allCases {
+            let out = StyleStep.apply(said, kind: .personal, chosen: chosen, hint: capitalNoCommas, dictionary: [], names: NoNames())
+            TestSupport.expectEqual(out.text, "Alright bro sounds good \u{1F525}")
+        }
+        // Each dimension on its own.
+        func shape(_ chosen: DictationStyle, _ hint: PersonalStyleHint?) -> StyleRules.Shape { StyleStep.shape(chosen, hint: hint) }
+        TestSupport.expectEqual(shape(.veryCasual, habits(lowercaseStart: false)).starts, .capital)
+        TestSupport.expectEqual(shape(.formal, habits(lowercaseStart: true)).starts, .lower)
+        TestSupport.expectEqual(shape(.veryCasual, habits()).starts, .lower)
+        TestSupport.expectEqual(shape(.formal, habits()).starts, .asWritten)
+        TestSupport.expectEqual(shape(.formal, habits(dropFinalPeriod: true)).finalStop, .drop)
+        TestSupport.expectEqual(shape(.casual, habits(dropFinalPeriod: false)).finalStop, .add)
+        TestSupport.expectEqual(shape(.casual, habits()).finalStop, .drop)
+        TestSupport.expectEqual(shape(.formal, habits(dropCommas: true)).commas, .dropAll)
+        TestSupport.expectEqual(shape(.casual, habits(dropCommas: false)).commas, .asWritten)
+        TestSupport.expectEqual(shape(.casual, habits()).commas, .dropOpeners)
+        TestSupport.expectEqual(shape(.casual, nil), StyleRules.Shape(.casual))
+        // A capital where a sentence starts, and a full stop added for someone who always ends with one.
+        let punctuator = habits(lowercaseStart: false, dropFinalPeriod: false, lowercaseI: false, dropApostrophes: false)
+        let lower = ReplacementRules.Output(text: "ok i think so. dont worry, im on it", protected: [])
+        TestSupport.expectEqual(StyleStep.apply(lower, kind: .personal, chosen: .veryCasual, hint: punctuator, dictionary: [],
+                                                names: NoNames()).text,
+                                "Ok I think so. Don't worry, I'm on it.")
+        // The lower-case texter's switches win over a Formal choice.
+        let texter = habits(lowercaseStart: true, dropFinalPeriod: true, dropCommas: true, lowercaseI: true, dropApostrophes: true)
+        let formal = ReplacementRules.Output(text: "Yes, I'm free. Don't wait for me.", protected: [])
+        TestSupport.expectEqual(StyleStep.apply(formal, kind: .personal, chosen: .formal, hint: texter, dictionary: [],
+                                                names: NoNames()).text,
+                                "yes im free. dont wait for me")
+    }
+
+    /// Thresholds: nearly always or nearly never, over enough chances.
+    private static func switchThresholds() {
+        var f = PersonalStyleFingerprinting.fingerprint(messages(lowercaseTexts), lexicon: lexicon)
+        func switches() -> (Bool?, Bool?, Bool?, Bool?, Bool?) {
+            let s = PersonalStyleHints.switches(f)
+            return (s.lowercaseStart, s.dropFinalPeriod, s.dropCommas, s.lowercaseI, s.dropApostrophes)
+        }
+        // The owner's numbers.
+        f.messageCount = 20_000
+        f.lowercaseStart = 0.026; f.fullStopOnStatements = 0.003; f.endsWithFullStop = 0.003; f.endsBare = 0.92
+        f.commaMessages = 0.006; f.medianWords = 4; f.lowercaseI = 0.06; f.pronounCount = 4822
+        f.apostropheFree = 0.40; f.contractionCount = 3468
+        var s = switches()
+        TestSupport.expect(s.0 == false && s.1 == true && s.2 == true && s.3 == false && s.4 == nil, "the owner's switches: \(s)")
+        // In between: left to the Style.
+        f.lowercaseStart = 0.5; f.fullStopOnStatements = 0.5; f.commaMessages = 0.2; f.lowercaseI = 0.5
+        s = switches()
+        TestSupport.expect(s.0 == nil && s.1 == nil && s.2 == nil && s.3 == nil, "unsettled: \(s)")
+        // The edges.
+        f.lowercaseStart = 0.9; f.lowercaseI = 0.1; f.commaMessages = 0.039
+        s = switches()
+        TestSupport.expect(s.0 == true && s.3 == false && s.2 == true, "at the thresholds: \(s)")
+        f.commaMessages = 0.04
+        TestSupport.expectEqual(PersonalStyleHints.switches(f).dropCommas, nil)
+        // Too few chances: nothing settled.
+        f.commaMessages = 0; f.messageCount = 10; f.pronounCount = 5; f.contractionCount = 5
+        f.apostropheFree = 1; f.endsWithFullStop = 0; f.endsBare = 1
+        s = switches()
+        TestSupport.expect(s.0 == nil && s.1 == nil && s.2 == nil && s.3 == nil && s.4 == nil, "too few: \(s)")
+        // Short messages say nothing about commas.
+        f = PersonalStyleFingerprinting.fingerprint(messages(lowercaseTexts), lexicon: lexicon)
+        f.commaMessages = 0; f.medianWords = 2
+        TestSupport.expectEqual(PersonalStyleHints.switches(f).dropCommas, nil)
     }
 
     private static func pipelineOtherAppsUnchanged() {
@@ -859,7 +987,7 @@ enum PersonalStyleTests {
         let library = PersonalStyleLibrary(store: PersonalStyleStore(directory: store.directory), makeEmbedder: { embedder })
         let hint = library.styleHint(for: .personal, dictation: "heading to the park now")!
         TestSupport.expect((3...5).contains(hint.examples.count) || hint.examples.count == profile.examples.count, "3 to 5 examples")
-        TestSupport.expect(hint.lowercaseStart && hint.dropFinalPeriod, "switches from the fingerprint")
+        TestSupport.expect(hint.lowercaseStart == true && hint.dropFinalPeriod == true, "switches from the fingerprint")
         TestSupport.expectEqual(PersonalStyleSwitches.apply("I'm on my way, see you right now", hint: hint), "im omw, see u rn")
     }
 

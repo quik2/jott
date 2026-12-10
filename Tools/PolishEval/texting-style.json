@@ -1,0 +1,194 @@
+{
+ "learnedAt": "2026-01-01T00:00:00Z",
+ "analysedCount": 20000,
+ "fingerprint": {
+  "messageCount": 20000,
+  "lowercaseStart": 0.026,
+  "endsWithFullStop": 0.0025,
+  "endsWithQuestion": 0.047,
+  "endsWithExclamation": 0.0036,
+  "endsWithEmoji": 0.016,
+  "endsBare": 0.923,
+  "fullStopOnStatements": 0.0027,
+  "lowercaseI": 0.06,
+  "pronounCount": 4800,
+  "apostropheFree": 0.4,
+  "contractionCount": 3500,
+  "emojiMessages": 0.016,
+  "emojiPerMessage": 0.019,
+  "topEmojis": [
+   {
+    "value": "😂",
+    "count": 90,
+    "share": 0.004
+   },
+   {
+    "value": "😭",
+    "count": 40,
+    "share": 0.002
+   }
+  ],
+  "abbreviations": [
+   {
+    "abbreviation": "idk",
+    "count": 290,
+    "expansion": "i don't know",
+    "rate": 0.9
+   },
+   {
+    "abbreviation": "tho",
+    "count": 130,
+    "expansion": "though",
+    "rate": 0.8
+   },
+   {
+    "abbreviation": "rn",
+    "count": 120,
+    "expansion": "right now",
+    "rate": 0.8
+   },
+   {
+    "abbreviation": "tmrw",
+    "count": 110,
+    "expansion": "tomorrow",
+    "rate": 0.84
+   },
+   {
+    "abbreviation": "lmk",
+    "count": 44,
+    "expansion": "let me know",
+    "rate": 0.9
+   },
+   {
+    "abbreviation": "lol",
+    "count": 300,
+    "expansion": null,
+    "rate": null
+   }
+  ],
+  "frequentWords": [],
+  "medianWords": 4,
+  "p25Words": 2,
+  "p75Words": 6,
+  "p90Words": 9,
+  "splitShare": 0.59,
+  "commasPerMessage": 0.011,
+  "commaMessages": 0.006
+ },
+ "description": "Starts messages with a capital letter, almost never ends with a full stop, hardly uses commas, uses ‘idk’, ‘tho’, ‘rn’; hardly ever uses emoji; usually 2–6 words, often over several messages in a row.",
+ "embedding": null,
+ "examples": [
+  {
+   "id": "s0",
+   "text": "Yeah I'm down but I gotta leave by 9"
+  },
+  {
+   "id": "s1",
+   "text": "Ok sounds good see u there"
+  },
+  {
+   "id": "s2",
+   "text": "Lol wait which one"
+  },
+  {
+   "id": "s3",
+   "text": "Running late sorry"
+  },
+  {
+   "id": "s4",
+   "text": "Nah I'm good thanks tho"
+  },
+  {
+   "id": "s5",
+   "text": "Omw now"
+  },
+  {
+   "id": "s6",
+   "text": "Haha that's so true"
+  },
+  {
+   "id": "s7",
+   "text": "Did u end up going"
+  },
+  {
+   "id": "s8",
+   "text": "Can't tonight maybe tmrw"
+  },
+  {
+   "id": "s9",
+   "text": "Ok cool I'll bring the snacks"
+  },
+  {
+   "id": "s10",
+   "text": "Wait what happened"
+  },
+  {
+   "id": "s11",
+   "text": "Yeah that works for me"
+  },
+  {
+   "id": "s12",
+   "text": "Sounds good lmk when ur close"
+  },
+  {
+   "id": "s13",
+   "text": "Honestly I'm so tired rn"
+  },
+  {
+   "id": "s14",
+   "text": "Thanks man I appreciate it"
+  },
+  {
+   "id": "s15",
+   "text": "Where are u guys"
+  },
+  {
+   "id": "s16",
+   "text": "I'm outside"
+  },
+  {
+   "id": "s17",
+   "text": "Bro that was crazy"
+  },
+  {
+   "id": "s18",
+   "text": "Idk maybe like 7"
+  },
+  {
+   "id": "s19",
+   "text": "Lmk what u think"
+  },
+  {
+   "id": "s20",
+   "text": "Ok I'll call u after class"
+  },
+  {
+   "id": "s21",
+   "text": "Yes please"
+  },
+  {
+   "id": "s22",
+   "text": "Just got home"
+  },
+  {
+   "id": "s23",
+   "text": "No worries at all"
+  },
+  {
+   "id": "s24",
+   "text": "Oh nice how was it"
+  },
+  {
+   "id": "s25",
+   "text": "Same lol"
+  },
+  {
+   "id": "s26",
+   "text": "Alright see u soon"
+  },
+  {
+   "id": "s27",
+   "text": "I'll be there in 10"
+  }
+ ]
+}
