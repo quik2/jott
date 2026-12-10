@@ -553,7 +553,9 @@ or logged; it lives with the dictation's task. Lines appear only when known:
   to 400 characters and all of them to 1,200. Each row's embedding is made
   once, in memory, while the user speaks (`warm`), so a dictation pays for
   its own text's embedding and a few hundred dot products; the cache is
-  dropped when history is cleared. For personal messages with a learned
+  dropped when history is cleared. Because they are picked by the
+  dictation's text, these are the one part of the context that cannot be
+  processed while the user speaks (see "Speed"). For personal messages with a learned
   texting style, the style's sentence ("How they write here") and the
   user's own sent messages most like the dictation are shown instead.
 
@@ -597,36 +599,103 @@ that imports `CLlama`).
   On six synthetic recordings (7 to 32 s, three runs each) Whisper's text
   was identical with whisper.cpp's own ggml and with llama.cpp's; it was
   3 to 4% (short clips) to 5 to 10% (26 and 32 s clips) slower with llama.cpp's.
-- **Gemma 4's MTP draft head** speculates: the draft model reads the main
-  model's memory (a context of type MTP whose `ctx_other` is the main one),
-  proposes up to four tokens from the main model's last hidden state, the
-  main model checks them in one pass, and every token it agrees with is
-  kept. Decoding is greedy, so the text is exactly what plain greedy
-  decoding gives. On the held-out set 84% of drafted tokens were accepted and replies came at about 160 tokens a second
-  (M2 Max); without the draft head the same rewrites of 50 and 180 words took 2.6 times as long
-  (about 70 tokens a second).
+- **Drafting.** Decoding is greedy and speculative: something cheap
+  guesses the next tokens, the main model checks the guesses in one pass,
+  and every token it agrees with is kept, so the text is exactly what plain
+  greedy decoding gives. Two sources of guesses (`PolishLlama.reply`):
+  Gemma 4's MTP draft head (a context of type MTP whose `ctx_other` is the
+  main one; up to four tokens from the main model's last hidden state), and
+  the transcript itself (`PolishDrafting.proposal`): a rewrite is mostly a
+  copy of what was said, so when the last one to three tokens written also
+  occur in the transcript, the next 12 transcript tokens are proposed. A
+  match is used only when the head's first guess agrees with its first
+  token; when it does not, the lookup is tried again as if that guess were
+  written (the reply skipped a filler). See "Speed" for what each is worth.
 - The brief and examples (about 2,000 tokens) are processed once per load
-  and kept (`prime`, about 0.9 s); each dictation removes the previous one's
-  tokens and processes only its own (about 430 tokens of context and
-  transcript on average, about 50 ms). The context window is 6,144 tokens:
-  the fixed part, the largest context block (about 800), a 250-word piece
-  and its reply fit with room. The context keeps its sliding-window layers'
-  whole cache (`swa_full`) so that removal works.
-- One serial queue for all model work (`PolishEngine`). The model is loaded
-  when Polish is active and a dictation starts, so it warms while the user
-  speaks; it stays loaded while used and is freed after 5 idle minutes.
+  and kept (`prime`; 1 s for E4B, 4 s for Max). After them the context
+  holds the last request's tokens (`requestTokens`); a new request keeps
+  those it shares and processes only the rest (`PolishDrafting.commonPrefix`).
+  The context window is 6,144 tokens: the fixed part, the largest context
+  block (about 800), a 250-word piece and its reply fit with room. The
+  context keeps its sliding-window layers' whole cache (`swa_full`) so that
+  removal works. Until the next request the context holds the last one's
+  tokens (memory only, as before).
+- **Always ready** (`PolishEngine`, one serial queue for all model work).
+  The model is loaded and its instructions processed whenever Polish is on
+  and its model is installed: at launch, after the Mac wakes, when the
+  Dictionary changes (its words are in the brief), after a download, and
+  when the user switches between On and Max (the old model is freed first).
+  It used to be loaded at the first dictation and freed after five idle
+  minutes, so the next dictation after a pause sat out its whole deadline
+  behind the reload and was typed unpolished. A dictation whose model is
+  not loaded and primed when Polish starts is now answered at once:
+  `polish skipped (not ready) 0.1 ms`; Retry in history waits for the load
+  instead (`waitsForModel`), since nothing waits to be typed.
+- **Memory.** The weights are mapped from the file (llama.cpp's default
+  on Apple silicon) and handed to Metal without a copy, so they are clean,
+  file-backed pages: not in the process's footprint, kept resident by
+  ggml's residency set for 3 minutes after the last use and pageable after
+  that. With Max loaded and a request done, the
+  footprint was 2.3 GB (E4B 0.65 GB), the weights on top of that; how much
+  of the 7.2 GB stays resident while idle, and whether pages are really
+  given back after the 3 minutes, was not measured. Keeping the model ready
+  runs it over a few tokens (`keepReady`), which also pages the weights
+  back in after sleep. When macOS reports memory pressure (warning or
+  critical, `DispatchSource.makeMemoryPressureSource`) the model is freed
+  and no load is started; once pressure has been back to normal for 30 s it
+  is loaded again.
+- **On Quit** the model is freed before `exit()` (`PolishEngine.shutDown`),
+  like Whisper's: ggml's static teardown asserts when a Metal buffer is
+  still alive, and quitting with the model loaded crashed (it could before,
+  within five minutes of a dictation; now the model is always loaded). If
+  the model is busy for more than a second, the app skips that teardown.
 - **Whisper and the model take turns on the GPU** (`GPUGate`): Whisper's
-  decode, each 256-token piece of the instructions and each rewrite hold the
-  gate. Measured: Whisper for a 55-word dictation took 479 ms alone, 1486 ms when it
+  decode, each 256-token piece of the instructions, each 128-token piece of
+  a request's start (processed while the user speaks) and each rewrite hold
+  the gate, and work without outputs waits for the GPU before releasing it. Measured: Whisper for a 55-word dictation took 479 ms alone, 1486 ms when it
   started 100 ms into a 178-word rewrite (it waits for the rewrite), and 780
   ms with the gate removed (both on the GPU at once). So on an M2 Max the
   gate costs the next dictation's Whisper up to the length of one rewrite;
   it is kept because running both at once was not wanted, and because a
   dictation's own deadline (below) bounds what the wait can cost.
-- Each 250-word piece of a long dictation gets the same context.
+- Each 250-word piece of a long dictation gets the same context, which
+  the second and later pieces keep from the first.
 - Dictations over 250 words are polished in pieces at sentence ends
   (`PolishPrompt.chunks`); a piece cut mid-sentence gets no full stop at the
   cut and no capital after it.
+
+### Speed
+
+Where a rewrite's time goes and what each change bought, on the held-out
+set below (200 dictations, M2 Max, no other model on the GPU, Polish's time
+only; median / p90 by length). Every change keeps the text: all 200 replies
+of both models, and the site's 12 demos, are byte for byte what they were.
+
+| | Max ≤20 words | Max 21–80 | Max >80 | E4B 21–80 |
+|---|---|---|---|---|
+| Before (brief's measurement) | 1.2 s | 1.73 s | | 0.54 s |
+| Before, same rows as below (first 135, quiet not verified) | 902 / 1063 ms | 1457 / 1892 ms | 3469 / 12302 ms | not measured |
+| Now (the app's configuration) | 713 / 894 ms | 1178 / 1490 ms | 2266 / 6267 ms | 387 / 525 ms |
+| Now, if past writing were picked at key-down | 290 / 424 ms | 568 / 940 ms | 1740 / 6588 ms | 266 / 415 ms |
+
+- **Writing.** The draft head is worth a lot: Max wrote 34 tokens/s
+  without it and 79 with it (4.2 tokens a pass; 80 rows). Copying from the
+  transcript on top gives 7.9 tokens a pass and about 122 tokens/s (E4B
+  7.5 a pass, about 224/s). Tuned on E4B over the held-out set: n-grams of
+  1–3 with the head's agreement and the skip (7.5 a pass) beat 2–3 (7.1),
+  no skip (6.3), 3–4 (6.3), taking a match whatever the head says (6.9)
+  and 8 tokens (6.0); 16 tokens gave 7.7 but changed one reply.
+- **Reading.** Now most of Max's time: a request's tokens after the
+  instructions cost about 2.3 ms each (E4B about 0.6). At key-down the
+  request's start (the app, the screen, the texting style's sentence) is
+  processed while the user speaks (`PolishEngine.prepare`), which on these
+  rows (no screen context recorded) is about a sixth of it. The rest is
+  the transcript and the past writing, which is picked by the dictation's
+  text after Whisper. Picking it without the dictation (the newest texts)
+  would let it be processed at key-down too (last row), but it changed 80
+  of Max's 200 replies and E4B's 113, and made them slightly worse (Max
+  WERmac 0.0668 either way, CERmac 0.0664 to 0.0680, near 59.5% to 58.0%;
+  E4B WERmac 0.0686 to 0.0731, near 55.5% to 54.5%), so it was not done.
 
 ### The deadline
 
@@ -639,7 +708,19 @@ left Polish 0.7 s for 181 words, and nothing was fixed. Whisper's time grows
 with the length of the audio, not the words, so the two budgets are now
 separate. If the reply is not done
 by then, the rule-cleaned text is typed and the row says "skipped (late)";
-the engine stops at its next token.
+the engine stops at its next token. It does not always wait that long: the
+engine keeps the speed it measured on earlier requests (`PolishDrafting.Speed`),
+and before a piece starts, and every few passes while it is written, it
+checks whether the rest can still be done in the time left
+(`PolishDrafting.cannotFinish`: the reply is taken to be 75% of the
+transcript's tokens, so a reply that could still make it is never given
+up). When it cannot, the rule-cleaned text is typed at once. A long
+dictation keeps the pieces that were done: they are typed as polished and
+the rest as the rules left it, and the row says `polish 2 of 3 pieces
+(late) 4800 ms` (`PolishStep.Outcome.partly`); before, one late piece threw
+all of them away. The early give-up and the kept pieces are tested on
+synthetic numbers (`PolishTests.drafting`, `deadlineAndSummary`); they were
+not yet measured on the held-out set with a real deadline.
 
 Why these numbers (M2 Max, model warm, nothing else on the GPU; synthetic
 speech, median of five):
@@ -710,6 +791,9 @@ the prompt, warm model.
 | **Polish, E4B** | **0.078** | **0.077** | **55%** | **0** | **540 / 752 ms** | **1144 / 3443 ms** |
 | Polish, E4B, without past writing | 0.077 | 0.075 | 54% | 1 | 427 / 641 ms | 1111 / 3169 ms |
 | **Polish, Max (12B)** | **0.066** | **0.065** | **59%** | **0** | **1729 / 2264 ms** | **3172 / 8839 ms** |
+
+The latencies in this table are from before the speed work; for now see
+"Speed" (same scores, Max 21–80 words 1178 / 1490 ms, E4B 387 / 525 ms).
 
 Polish now changes about 8% of words (the reference app about 9%; the old
 Polish about 4%). On inspection of the held-out rows no reply answered a

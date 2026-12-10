@@ -23,6 +23,9 @@ enum PolishPrompt {
     struct Segment: Equatable {
         let text: String
         let trusted: Bool
+        /// The dictation itself: what the reply mostly copies, so the engine
+        /// drafts from it (`PolishDrafting.proposal`).
+        var transcript = false
     }
 
     /// The brief, with the Dictionary's terms when there are any.
@@ -147,15 +150,23 @@ enum PolishPrompt {
 
     /// One user turn: the context (if any), then the transcript.
     static func userTurn(_ text: String, context: Context) -> [Segment] {
+        lead(context) + [Segment(text: text.trimmingCharacters(in: .whitespacesAndNewlines), trusted: false, transcript: true),
+                         Segment(text: "\n</transcript><turn|>\n<|turn>model\n", trusted: true)]
+    }
+
+    /// The start of a user turn, up to where the transcript goes: everything
+    /// that is known before the user has finished speaking. Each segment is
+    /// tokenized on its own, so these tokens are exactly the first ones of
+    /// the whole turn, and the engine can process them while the user speaks
+    /// (`PolishEngine.prepare`).
+    static func lead(_ context: Context) -> [Segment] {
         var segments = [Segment(text: "<|turn>user\n", trusted: true)]
         if let block = contextBlock(context) {
             segments += [Segment(text: "<context>\n", trusted: true),
                          Segment(text: block, trusted: false),
                          Segment(text: "\n</context>\n", trusted: true)]
         }
-        return segments + [Segment(text: "<transcript>\n", trusted: true),
-                           Segment(text: text.trimmingCharacters(in: .whitespacesAndNewlines), trusted: false),
-                           Segment(text: "\n</transcript><turn|>\n<|turn>model\n", trusted: true)]
+        return segments + [Segment(text: "<transcript>\n", trusted: true)]
     }
 
     /// Gemma 4's chat layout (its template with thinking off and no tools):

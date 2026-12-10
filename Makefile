@@ -53,6 +53,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Cleanup/StyleStep.swift \
 	Sources/FlowPill/FlowPillCore.swift \
 	Sources/Polish/GPUGate.swift \
+	Sources/Polish/PolishDrafting.swift \
 	Sources/Polish/PolishGuard.swift \
 	Sources/Polish/PolishPrompt.swift \
 	Sources/Polish/PolishPastWriting.swift \
@@ -452,6 +453,7 @@ POLISH_EVAL_SOURCES = \
 	Sources/Cleanup/StyleRules.swift \
 	Sources/Polish/PolishProfiles.swift \
 	Sources/Polish/GPUGate.swift \
+	Sources/Polish/PolishDrafting.swift \
 	Sources/Polish/PolishGuard.swift \
 	Sources/Polish/PolishLlama.swift \
 	Sources/Polish/PolishPrompt.swift \

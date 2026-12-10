@@ -192,6 +192,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var customVocabulary: String {
         didSet {
             UserDefaults.standard.set(customVocabulary, forKey: customVocabularyStorageKey)
+            // Polish's instructions list the Dictionary's words: process them again now.
+            if customVocabulary != oldValue { keepPolishReady() }
         }
     }
 
@@ -539,6 +541,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         LocalWhisperEngine.shared.retryLoad()
     }
 
+    /// Keeps Polish's model loaded and ready (at launch, after waking, when
+    /// the Dictionary changes), so no dictation waits for it.
+    func keepPolishReady() {
+        let glossary = JotVocabulary.words(in: customVocabulary)
+        MainActor.assumeIsolated { PolishController.shared.keepReady(glossary: glossary) }
+    }
+
     /// On Quit, free the model before `exit()` runs ggml's static teardown,
     /// which asserts (and crashes the app) if any Metal buffer is still alive.
     /// When the model is still loading, or a failed load left buffers that
@@ -555,7 +564,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 for url in kept.fileURLs { try? FileManager.default.removeItem(at: url) }
             }
             try? FileManager.default.removeItem(at: AppState.recordingStateFlagURL())
-            guard !LocalWhisperEngine.shared.shutDown() else { return }
+            let polishFreed = PolishEngine.shared.shutDown()
+            guard !(LocalWhisperEngine.shared.shutDown() && polishFreed) else { return }
             UserDefaults.standard.synchronize()
             fflush(stdout)
             _exit(0)
@@ -887,10 +897,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let styles = dictationStyles
         // The same Polish and texting style as a dictation into the row's app.
         // The model warms up while Whisper runs.
-        let polishRequest = PolishController.shared.request(glossary: JotVocabulary.words(in: vocabulary),
+        var polishRequest = PolishController.shared.request(glossary: JotVocabulary.words(in: vocabulary),
                                                             bundleIdentifier: item.targetApp?.bundleIdentifier,
                                                             appName: item.targetApp?.name)
-        if let polishRequest { PolishEngine.shared.warm(polishRequest) }
+        if let request = polishRequest { PolishEngine.shared.keepReady(request) }
+        polishRequest?.waitsForModel = true
         // The row's own text is not something the user wrote before it.
         let pastWriting = polishRequest == nil ? []
             : pastWritingCandidates(for: item.targetApp?.bundleIdentifier, excluding: item.id)
@@ -1871,21 +1882,40 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // this app or a password manager, or a password field is in front).
         recordingScreenCapture = recordingTargetApp == nil ? nil
             : NSWorkspace.shared.frontmostApplication.flatMap { ScreenContextReader.shared.start(for: $0) }
-        // Polish loads its model while the user speaks (nothing when it is
-        // off), and for a messaging app the texting style loads what picks
-        // the examples Polish sees.
+        // Polish's model is kept loaded (`keepPolishReady`); for a messaging
+        // app the texting style loads what picks the examples Polish sees.
         let glossary = JotVocabulary.words(in: customVocabulary)
-        let polishWarming = MainActor.assumeIsolated { PolishController.shared.dictationStarted(glossary: glossary) }
-        if polishWarming,
-           PersonalStyleHints.messagingKinds.contains(AppKindTable.kind(forBundleIdentifier: recordingTargetApp?.bundleIdentifier)) {
+        let targetApp = recordingTargetApp
+        let polishRequest = MainActor.assumeIsolated {
+            PolishController.shared.dictationStarted(glossary: glossary, bundleIdentifier: targetApp?.bundleIdentifier,
+                                                     appName: targetApp?.name)
+        }
+        let kind = AppKindTable.kind(forBundleIdentifier: targetApp?.bundleIdentifier)
+        if polishRequest != nil, PersonalStyleHints.messagingKinds.contains(kind) {
             DispatchQueue.global(qos: .utility).async { PersonalStyleLibrary.shared.warm() }
         }
         // And the texts typed into this app before are embedded (once each,
         // kept in memory), so picking the ones Polish sees takes milliseconds.
-        if polishWarming {
-            let candidates = pastWritingCandidates(for: recordingTargetApp?.bundleIdentifier)
-            if !candidates.isEmpty {
-                DispatchQueue.global(qos: .utility).async { PastWritingLibrary.shared.warm(candidates) }
+        let pastWriting = polishRequest == nil ? [] : pastWritingCandidates(for: targetApp?.bundleIdentifier)
+        if !pastWriting.isEmpty {
+            DispatchQueue.global(qos: .utility).async { PastWritingLibrary.shared.warm(pastWriting) }
+        }
+        // Most of Polish's context is known now (the app, what is on screen,
+        // how the user texts): the model processes it while the user speaks.
+        // The texts picked for being most like the dictation, and the
+        // transcript, are left for after Whisper. The context is built again
+        // when the text is ready; whatever matches is kept (`PolishLlama.prepare`).
+        if let polishRequest {
+            let capture = recordingScreenCapture
+            Task.detached(priority: .userInitiated) {
+                var request = polishRequest
+                if let screenContext = await capture?.context() {
+                    request.context.screen = ScreenContextPrompt.hint(
+                        from: screenContext, names: ScreenContextTerms.terms(in: screenContext, excluding: glossary))
+                }
+                _ = Self.addWriting(to: &request.context, kind: kind, dictation: nil,
+                                    textingStyle: PersonalStyleLibrary.shared, pastWriting: pastWriting)
+                PolishEngine.shared.prepare(request)
             }
         }
         #if JOT_ACCEPTANCE
@@ -2228,12 +2258,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // and the sentence embedding is not loaded. Without it, Polish sees
         // the texts Jot typed into this app before that are most like this one.
         var request = polishRequest
-        let hint = textingStyle.styleHint(for: kind, dictation: request == nil ? "" : cleaned.finalTranscript)
-        if let hint {
-            request?.context.writerNote = hint.description
-            request?.context.ownWriting = hint.examples
-        } else if request != nil, case .cleanedUp = cleaned.outcome {
-            request?.context.ownWriting = PastWritingLibrary.shared.examples(for: cleaned.finalTranscript, from: pastWriting)
+        let hint: PersonalStyleHint?
+        if var context = request?.context {
+            hint = addWriting(to: &context, kind: kind, dictation: cleaned.finalTranscript,
+                              textingStyle: textingStyle, pastWriting: pastWriting)
+            request?.context = context
+        } else {
+            hint = textingStyle.styleHint(for: kind, dictation: "")
         }
         let polished = await polish(cleaned, request: request, replacements: replacements)
         let styleStart = DispatchTime.now()
@@ -2250,6 +2281,34 @@ final class AppState: ObservableObject, @unchecked Sendable {
         return FinishedText(finalTranscript: styled.text, outcome: cleaned.outcome,
                             rulesMs: rulesMs + DictationTimings.milliseconds(since: styleStart),
                             polish: polished?.summary, style: styled.note)
+    }
+
+    /// How the user writes in this place, for Polish's context, and the
+    /// texting style's hint (nil unless a messaging app with a learned
+    /// style). With a hint: its sentence and the user's own messages most
+    /// like the dictation; otherwise the texts typed into this app before
+    /// that are most like it (`PastWritingLibrary`). `dictation` nil (at
+    /// key-down, before Whisper) gives the sentence only: the examples are
+    /// picked by the dictation's text. Picking them without it (the newest
+    /// ones) would let the whole context be processed while the user speaks,
+    /// but made Polish measurably worse (docs/DESIGN.md, "Speed"); when a
+    /// pick that needs no dictation is as good, it goes here (and in
+    /// `PersonalStyleProviding` for the texting style's examples).
+    nonisolated private static func addWriting(
+        to context: inout PolishPrompt.Context,
+        kind: AppKind,
+        dictation: String?,
+        textingStyle: any PersonalStyleProviding,
+        pastWriting: [PastWriting.Candidate]
+    ) -> PersonalStyleHint? {
+        let hint = textingStyle.styleHint(for: kind, dictation: dictation ?? "")
+        if let hint {
+            context.writerNote = hint.description
+            context.ownWriting = hint.examples
+        } else if let dictation {
+            context.ownWriting = PastWritingLibrary.shared.examples(for: dictation, from: pastWriting)
+        }
+        return hint
     }
 
     /// The optional Polish step, between the replacements and Style: the
@@ -2286,6 +2345,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         case .text(let reply):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode)
+        case .partial(let reply, let polished, let of):
+            result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
+                                       inputProtected: replaced.protected, keepsCode: request.keepsCode,
+                                       pieces: (polished, of))
         case .skipped(let why):
             result = unchanged(.skipped(why))
         }

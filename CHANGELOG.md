@@ -111,6 +111,18 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 - whisper.cpp and llama.cpp now share one ggml, llama.cpp's
   (`make verify-engines`); Whisper's text is unchanged on the test set and it
   runs about 3 to 10% slower with this ggml.
+- Polish is faster with the same text: it also drafts from what you said
+  (a rewrite is mostly a copy), processes the app and screen context while
+  you speak, and keeps the context between the pieces of a long dictation.
+  Max takes about 1.2 s instead of 1.7 s for 21 to 80 words, On about 0.4 s.
+- Polish's model stays loaded whenever Polish is on and installed (from
+  launch and after waking) instead of being freed after five idle minutes,
+  so a dictation after a pause is polished. It is freed when macOS is short
+  of memory and loaded again later. A dictation that finds it not ready is
+  typed at once instead of waiting out the deadline.
+- When Polish cannot finish in time it says so early instead of waiting out
+  the deadline, and a long dictation keeps the pieces that were done.
+- Quitting with Polish's model loaded no longer crashes.
 - `make polish-eval` runs the real Polish code, context included, over a
   JSONL file of your own and prints the scores Polish was measured with;
   `make site-check` runs the landing site's demos and variants of them and
