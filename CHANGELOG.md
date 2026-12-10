@@ -2,7 +2,7 @@
 
 Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
-## Unreleased
+## 0.4.0 - 2026-12-10
 
 ### Setup
 
@@ -97,9 +97,11 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 - Say "respond", "reply", "answer him" or "tell her I'm down but at 7" in a
   conversation, on the same key, and Polish writes the message you would
   send: a reply to what was said, in your voice and texting style, about as
-  short as you text. The model decides from your words and the conversation
-  whether you dictated the text or asked for it; "I'll respond to the email
-  tomorrow" is still typed as you said it.
+  short as you text. Jott itself decides whether your words can be a
+  request: only in Messages, work chat and email, and only a short
+  instruction to write ("respond", "tell her…"). Anything long, anything
+  addressed to the reader ("tell me when you're outside") and anything in
+  another app is typed as you said it, whatever the model thinks.
 - In Messages, Jott now reads who said what (your messages on the right,
   everyone else's on the left, with their names in a group chat), so Polish
   sees "Maya: …" and "Me: …" instead of bare text.
@@ -111,6 +113,11 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
 ### Polish
 
+- Long dictations (120 words or more) come out in paragraphs, and a "So"
+  or "And" that only carries speech from one sentence to the next is
+  dropped, as Wispr Flow does.
+- Polish's guard now refuses a rewrite that drops most of what you said, so
+  an instruction you dictated is typed, never answered.
 - Say "one, … two, … three" (or "first … second", "number one", "bullet
   point") and Polish writes a numbered or bulleted list. Jott finds the list
   itself, tells the model how many items, and writes the list by code if the

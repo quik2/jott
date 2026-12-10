@@ -19,14 +19,15 @@
 #      destination upload), then polls `xcodebuild -exportNotarizedApp` for
 #      the stapled app (DISTRIBUTING.md, "Through the Xcode account").
 #   5. Verifies the notarized app and its nested helper (codesign, spctl).
-#   6. Builds the four release files from it: Jott-<v>.dmg for new users
-#      (Tools/make-dmg.sh), and for updates Jott-<v>.update.zip (the app
+#   6. Builds the release files from it: Jott-<v>.dmg for new users
+#      (Tools/make-dmg.sh, also uploaded as Jott.dmg for the website's
+#      /download link), and for updates Jott-<v>.update.zip (the app
 #      without its model files), Jott-<v>.full.zip (the whole app, used when
 #      the models change) and Jott-<v>.update.json (`JotUpdater manifest`).
 #      The updater never downloads the disk image.
 #   7. Runs the update checks against its own output (`JotUpdater verify-release`).
 #   8. Tags v<version>, pushes the tag and creates the GitHub release with the
-#      four files and the changelog section as notes.
+#      files and the changelog section as notes.
 #
 # --dry-run does all of this except what leaves the Mac: it does not contact
 # Apple (no notarization; Xcode re-signs the archive locally with the
@@ -64,6 +65,9 @@ OUT="build/release-$VERSION"
 BUILD_DIR="$OUT/build"
 ARCHIVE="$OUT/$APP_NAME.xcarchive"
 DMG="$OUT/$APP_NAME-$VERSION.dmg"
+# The same disk image under a name that never changes: the website's
+# /download link points at releases/latest/download/<this name>.
+STABLE_DMG="$OUT/$APP_NAME.dmg"
 ZIP="$OUT/$APP_NAME-$VERSION.update.zip"
 FULL_ZIP="$OUT/$APP_NAME-$VERSION.full.zip"
 MANIFEST="$OUT/$APP_NAME-$VERSION.update.json"
@@ -225,6 +229,7 @@ fi
 
 step "Building $(basename "$DMG")"
 Tools/make-dmg.sh "$FINAL" "$DMG" "$APP_NAME $VERSION"
+cp "$DMG" "$STABLE_DMG"
 
 step "Building $(basename "$ZIP") (the app without its model files)"
 STRIP="$OUT/update-zip"
@@ -266,7 +271,7 @@ ditto "$BUILD_DIR/$APP_NAME.app.dSYM" "$OUT/$APP_NAME-$VERSION.dSYM"
 {
     printf '%s\n\n' "$CHANGES"
     printf 'SHA-256:\n\n```\n'
-    (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" "$(basename "$ZIP")" "$(basename "$FULL_ZIP")" "$(basename "$MANIFEST")")
+    (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" "$(basename "$STABLE_DMG")" "$(basename "$ZIP")" "$(basename "$FULL_ZIP")" "$(basename "$MANIFEST")")
     printf '```\n'
 } > "$NOTES"
 
@@ -274,11 +279,11 @@ step "Publishing $TAG"
 if [[ $DRY_RUN -eq 0 ]]; then
     git tag -a "$TAG" -m "$APP_NAME $VERSION"
     git push origin "$TAG"
-    gh release create "$TAG" "$DMG" "$ZIP" "$FULL_ZIP" "$MANIFEST" --verify-tag --title "$APP_NAME $VERSION" --notes-file "$NOTES"
+    gh release create "$TAG" "$DMG" "$STABLE_DMG" "$ZIP" "$FULL_ZIP" "$MANIFEST" --verify-tag --title "$APP_NAME $VERSION" --notes-file "$NOTES"
     echo "Published $TAG. Download the disk image on another Mac and check that it opens without a warning."
 else
     would git tag -a "$TAG" -m "$APP_NAME $VERSION"
     would git push origin "$TAG"
-    would gh release create "$TAG" "$DMG" "$ZIP" "$FULL_ZIP" "$MANIFEST" --verify-tag --title "$APP_NAME $VERSION" --notes-file "$NOTES"
+    would gh release create "$TAG" "$DMG" "$STABLE_DMG" "$ZIP" "$FULL_ZIP" "$MANIFEST" --verify-tag --title "$APP_NAME $VERSION" --notes-file "$NOTES"
     echo "Dry run finished. Everything is in $SRC/$OUT"
 fi
