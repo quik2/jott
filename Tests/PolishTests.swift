@@ -21,6 +21,7 @@ enum PolishTests {
         contextIsPlainText()
         pastWriting()
         deadlineAndSummary()
+        drafting()
         settingsAndStatusLine()
         gateIsExclusive()
         profiles()
@@ -402,6 +403,13 @@ enum PolishTests {
         TestSupport.expectEqual(PolishStep.summary(.polished, milliseconds: 412.3), "polish 412 ms")
         TestSupport.expectEqual(PolishStep.summary(.fellBack(.answered), milliseconds: 380), "polish fell back (answered) 380 ms")
         TestSupport.expectEqual(PolishStep.summary(.skipped(.late), milliseconds: 2000), "polish skipped (late) 2000 ms")
+        TestSupport.expectEqual(PolishStep.summary(.skipped(.notReady), milliseconds: 0.4), "polish skipped (not ready) 0.4 ms")
+        TestSupport.expectEqual(PolishStep.summary(.partly(polished: 2, of: 3), milliseconds: 4800), "polish 2 of 3 pieces (late) 4800 ms")
+        // A long dictation keeps the pieces that were done; the rest is typed as given.
+        let partly = PolishStep.finish(input: "um so the first part. and the second part", reply: "The first part. and the second part",
+                                       protectedTexts: [], inputProtected: [], pieces: (1, 2))
+        TestSupport.expectEqual(partly.outcome, .partly(polished: 1, of: 2))
+        TestSupport.expectEqual(partly.text, "The first part. and the second part")
         var timings = DictationTimings(audioSeconds: 4.84, modelWaitMs: 0, audioDecodeMs: 2, whisperMs: 334, rulesMs: 0.4)
         TestSupport.expect(!timings.summary.contains("polish"), "no Polish, no note")
         timings.polish = "polish 412 ms"
@@ -409,6 +417,69 @@ enum PolishTests {
         TestSupport.expectEqual(timings.summary,
                                 "audio 4.84 s · model wait 0.0 ms · decode 2.0 ms · whisper 334 ms · rules 0.4 ms · polish 412 ms · style personal casual")
         TestSupport.expectEqual(DictationTimings.audioSeconds(inSummary: timings.summary), 4.84)
+    }
+
+    /// Prompt-lookup drafting, what a request shares with the one before,
+    /// and the decision to stop when a reply cannot make its deadline.
+    private static func drafting() {
+        let lookup = PolishDrafting.Lookup(longest: 3, shortest: 2, count: 4)
+        let source: [Int32] = [10, 11, 12, 13, 14, 15, 16, 17]
+        // The last tokens written are in the transcript: what followed them there.
+        var found = PolishDrafting.proposal(history: [5, 11, 12], source: source, cursor: 0, lookup: lookup, limit: 99)
+        TestSupport.expectEqual(found?.tokens, [13, 14, 15, 16])
+        TestSupport.expectEqual(found?.end, 7)
+        // At most the room left, and nothing past the transcript's end.
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [11, 12], source: source, cursor: 0, lookup: lookup, limit: 2)?.tokens, [13, 14])
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [15, 16], source: source, cursor: 0, lookup: lookup, limit: 9)?.tokens, [17])
+        TestSupport.expect(PolishDrafting.proposal(history: [16, 17], source: source, cursor: 0, lookup: lookup, limit: 9) == nil,
+                           "nothing follows the end")
+        // The longest match is tried first, then shorter ones; one token is not enough.
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [99, 12, 13], source: source, cursor: 0, lookup: lookup, limit: 9)?.tokens,
+                                [14, 15, 16, 17])
+        TestSupport.expect(PolishDrafting.proposal(history: [99, 13], source: source, cursor: 0, lookup: lookup, limit: 9) == nil,
+                           "a single token is no match")
+        TestSupport.expect(PolishDrafting.proposal(history: [1, 2], source: source, cursor: 0, lookup: lookup, limit: 9) == nil,
+                           "not in the transcript")
+        // A repeated phrase is followed in order: the match at the cursor first,
+        // then the next after it, then the last before it.
+        let repeated: [Int32] = [1, 2, 3, 9, 1, 2, 4, 9, 1, 2, 5]
+        let pair = PolishDrafting.Lookup(longest: 2, shortest: 2, count: 1)
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [1, 2], source: repeated, cursor: 0, lookup: pair, limit: 9)?.tokens, [3])
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [1, 2], source: repeated, cursor: 6, lookup: pair, limit: 9)?.tokens, [4])
+        TestSupport.expectEqual(PolishDrafting.proposal(history: [1, 2], source: repeated, cursor: 7, lookup: pair, limit: 9)?.tokens, [5])
+        found = PolishDrafting.proposal(history: [1, 2], source: repeated, cursor: 11, lookup: pair, limit: 9)
+        TestSupport.expectEqual(found?.tokens, [5])
+        TestSupport.expectEqual(PolishDrafting.commonPrefix([1, 2, 3, 4], [1, 2, 5]), 2)
+        TestSupport.expectEqual(PolishDrafting.commonPrefix([], [1]), 0)
+        TestSupport.expectEqual(PolishDrafting.commonPrefix([1, 2], [1, 2]), 2)
+
+        // The start of a request is its own segments, so its tokens are the
+        // request's first ones whatever the transcript.
+        let context = PolishPrompt.Context(appName: "Slack", setting: "A work chat.", ownWriting: ["Shipping the fix today, will report back."])
+        let lead = PolishPrompt.lead(context)
+        let request = PolishPrompt.request("um the fix is out", context: context)
+        TestSupport.expectEqual(Array(request.prefix(lead.count)), lead)
+        TestSupport.expectEqual(request.filter(\.transcript).map(\.text), ["um the fix is out"])
+        TestSupport.expect(!lead.contains { $0.transcript }, "the transcript is not part of the start")
+        TestSupport.expectEqual(lead.last?.text, "<transcript>\n")
+
+        // Giving up early: only when even a short reply cannot be written in
+        // the time left at the measured speed; never before a measurement.
+        var speed = PolishDrafting.Speed()
+        TestSupport.expect(!PolishDrafting.cannotFinish(transcriptTokens: 1000, speed: speed, remainingMs: 1), "nothing measured yet")
+        speed.record(prefillTokens: 400, prefillMs: 100, replyTokens: 100, generateMs: 1000)
+        TestSupport.expectApproximatelyEqual(speed.prefill, 4)
+        TestSupport.expectApproximatelyEqual(speed.generate, 0.1)
+        // 200 transcript tokens: about 150 to write, 1.5 s at 100 a second.
+        TestSupport.expect(!PolishDrafting.cannotFinish(transcriptTokens: 200, speed: speed, remainingMs: 1600), "makes it")
+        TestSupport.expect(PolishDrafting.cannotFinish(transcriptTokens: 200, speed: speed, remainingMs: 1400), "cannot make it")
+        TestSupport.expect(!PolishDrafting.cannotFinish(transcriptTokens: 200, generated: 100, speed: speed, remainingMs: 600), "half written")
+        TestSupport.expect(PolishDrafting.cannotFinish(transcriptTokens: 200, prefillTokens: 800, speed: speed, remainingMs: 1600),
+                           "reading the request counts too")
+        speed.record(prefillTokens: 400, prefillMs: 100, replyTokens: 100, generateMs: 500)
+        TestSupport.expectApproximatelyEqual(speed.generate, 0.13)
+        speed.record(prefillTokens: 2, prefillMs: 100, replyTokens: 1, generateMs: 500)
+        TestSupport.expectApproximatelyEqual(speed.generate, 0.13)  // too small to measure
     }
 
     private static func settingsAndStatusLine() {

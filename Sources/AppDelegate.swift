@@ -56,6 +56,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Load the speech model in the background now, so the first dictation
         // does not wait for it (one that does simply waits for the load).
         LocalWhisperEngine.shared.preload()
+        // And Polish's model, when Polish is on and its model is installed;
+        // again after the Mac wakes, when its memory may have been paged out.
+        appState.keepPolishReady()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(handleWake), name: NSWorkspace.didWakeNotification, object: nil)
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleShowSetup), name: .showSetup, object: nil)
@@ -128,6 +133,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The menu bar's "Settings…" and "Customize…" and the pill's menu. A
     /// notification may name a section (`userInfo["section"]`, a
     /// `JotSettingsSection` raw value).
+    @objc private func handleWake(_ notification: Notification) {
+        appState.keepPolishReady()
+    }
+
     @objc private func handleShowSettings(_ notification: Notification) {
         let section = (notification.userInfo?["section"] as? String).flatMap(JotSettingsSection.init(rawValue:))
         showSettings(section: section)

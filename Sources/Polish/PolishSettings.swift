@@ -57,7 +57,4 @@ enum PolishSettings {
     static func size(_ bytes: Int64) -> String {
         String(format: "%.1f GB", Double(bytes) / 1_000_000_000)
     }
-
-    /// How long a loaded model stays in memory without being used.
-    static let idleUnload: TimeInterval = 5 * 60
 }

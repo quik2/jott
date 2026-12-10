@@ -5,9 +5,13 @@ import os
 private let polishLog = OSLog(subsystem: AppName.bundleIdentifier, category: "polish")
 
 /// Runs the Polish model off the main thread: one serial queue for all model
-/// work, the model loaded when Polish is on and a dictation starts (so it
-/// warms up while the user speaks), kept while it is used, and unloaded after
-/// five idle minutes. Never logs text.
+/// work. The model is kept loaded and its instructions processed whenever
+/// Polish is on and its model is installed (from launch, after waking, after
+/// a download or a change of model), so a dictation never waits for a load.
+/// It is freed when Polish is switched off, and when macOS says memory is
+/// short (it is loaded again once memory has been back to normal for a
+/// while). At key-down the start of the request (the context) is processed
+/// while the user speaks. Never logs text.
 final class PolishEngine: @unchecked Sendable {
     static let shared = PolishEngine()
 
@@ -24,71 +28,123 @@ final class PolishEngine: @unchecked Sendable {
         var context = PolishPrompt.Context()
         /// The place shows Markdown, so `code` in the reply stays.
         var keepsCode = false
+        /// Wait for the model to load instead of answering "not ready" at
+        /// once (Retry in history, where nothing waits to be typed).
+        var waitsForModel = false
     }
 
     enum Reply: Equatable {
         case text(String)
+        /// A long dictation of which only the first `polished` of `of`
+        /// pieces were done in time: those pieces' replies, then the rest
+        /// as given.
+        case partial(String, polished: Int, of: Int)
         case skipped(PolishStep.Skip)
     }
 
     /// Called on the main thread when a model cannot be loaded.
     var onLoadFailure: (@MainActor () -> Void)?
 
+    /// How long memory must be back to normal before a model freed for it
+    /// is loaded again.
+    static let reloadAfterPressure: TimeInterval = 30
+
     private let queue = DispatchQueue(label: "\(AppName.bundleIdentifier).polish", qos: .userInitiated)
+    /// The model and instructions that are loaded and processed, readable
+    /// from any thread, so a dictation can tell at once whether Polish can run.
+    private let readyLock = NSLock()
+    private var readyFor: (files: PolishLlama.Files, glossary: [String])?
     // Only touched on `queue`:
     private var llama: PolishLlama?
     private var failedFiles: PolishLlama.Files?
-    private var idleTimer: DispatchSourceTimer?
+    /// The model and instructions to keep loaded (no dictation's context),
+    /// nil when Polish is off.
+    private var wanted: Request?
+    private var memoryShort = false
+    private var isShutDown = false
+    private var pressureSource: DispatchSourceMemoryPressure?
+    private var reloadTimer: DispatchSourceTimer?
 
-    /// Loads the model and processes the instructions, if not done already.
-    func warm(_ request: Request) {
+    init() {
+        queue.async { [self] in watchMemoryPressure() }
+    }
+
+    /// Loads the model and processes the instructions, if not done already,
+    /// and keeps them until Polish is switched off or memory runs short.
+    func keepReady(_ request: Request) {
         queue.async { [self] in
-            _ = prepare(request)
-            scheduleUnload()
+            wanted = Self.bare(request)
+            // Running the model over a token or two also brings its weights
+            // back into memory (after the Mac slept, or a long idle time).
+            guard let llama = load(request) else { return }
+            try? llama.prepare(PolishPrompt.lead(PolishPrompt.Context())) { work in try GPUGate.shared.run("polish", work) }
         }
     }
 
-    /// The model's reply to `input`, or why there is none. Returns at the
-    /// latest at `deadline` (then `.skipped(.late)` or `.skipped(.notReady)`),
-    /// so a dictation never waits for Polish past it.
+    /// A dictation started: keeps the model ready and processes the start of
+    /// its request (`PolishPrompt.lead`: the context) while the user speaks,
+    /// in pieces that leave the GPU to Whisper between them.
+    func prepare(_ request: Request) {
+        queue.async { [self] in
+            wanted = Self.bare(request)
+            guard let llama = load(request) else { return }
+            let started = DispatchTime.now()
+            do {
+                try llama.prepare(PolishPrompt.lead(request.context)) { work in try GPUGate.shared.run("polish", work) }
+                os_log(.info, log: polishLog, "context processed in %.0f ms", DictationTimings.milliseconds(since: started))
+            } catch {
+                os_log(.error, log: polishLog, "context failed: %{public}@", String(describing: error))
+            }
+        }
+    }
+
+    /// Whether the model for `request` is loaded with its instructions processed.
+    func isReady(for request: Request) -> Bool {
+        readyLock.withLock { readyFor.map { $0.files == request.files && $0.glossary == request.glossary } ?? false }
+    }
+
+    /// The model's reply to `input`, or why there is none. Answers "not
+    /// ready" at once when the model is not loaded and primed (unless the
+    /// request waits for it). Returns at the latest at `deadline`, earlier
+    /// when the speed measured so far says the reply cannot make it; then a
+    /// long dictation keeps the pieces that were done (`.partial`) and
+    /// anything else is `.skipped(.late)`.
     func reply(to input: String, _ request: Request, deadline: DispatchTime) async -> Reply {
-        let once = Once<Reply>()
+        if !request.waitsForModel, !isReady(for: request) { return .skipped(.notReady) }
+        let progress = ReplyPieces(pieces: PolishPrompt.chunks(input).filter { !$0.isEmpty })
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline) {
-                if once.claim() { continuation.resume(returning: .skipped(once.started ? .late : .notReady)) }
+                if progress.claim() { continuation.resume(returning: progress.reply()) }
             }
             queue.async { [self] in
-                defer { scheduleUnload() }
-                guard DispatchTime.now() < deadline, !once.isClaimed else { return }
-                guard let llama = prepare(request) else {
-                    if once.claim() { continuation.resume(returning: .skipped(.failed)) }
+                guard DispatchTime.now() < deadline, !progress.isClaimed else { return }
+                guard let llama = load(request) else {
+                    if progress.claim() { continuation.resume(returning: .skipped(.failed)) }
                     return
                 }
                 guard DispatchTime.now() < deadline else { return }  // the timer answers "not ready"
-                once.started = true
-                let pieces = PolishPrompt.chunks(input).filter { !$0.isEmpty }
-                var replies: [String] = []
+                progress.started = true
                 var stats = PolishLlama.Stats()
                 do {
-                    for piece in pieces {
+                    for (index, piece) in progress.pieces.enumerated() {
                         let reply = try GPUGate.shared.run("polish") {
                             try llama.reply(to: PolishPrompt.request(piece, context: request.context),
                                             maxTokens: PolishPrompt.maxReplyTokens(for: piece),
                                             deadline: deadline, stats: &stats)
                         }
-                        guard let reply else { return }  // past the deadline; the timer answers
-                        replies.append(PolishPrompt.cleanedReply(reply))
+                        // Cannot be done in time: keep what is done, now.
+                        guard let reply else { break }
+                        progress.done(index, PolishPrompt.cleanedReply(reply))
                     }
                 } catch {
                     os_log(.error, log: polishLog, "decoding failed: %{public}@", String(describing: error))
-                    if once.claim() { continuation.resume(returning: .skipped(.failed)) }
+                    if progress.claim() { continuation.resume(returning: progress.polished == 0 ? .skipped(.failed) : progress.reply()) }
                     return
                 }
-                os_log(.info, log: polishLog, "rewrite: %d prompt tokens, %d reply tokens, %d of %d drafts accepted, %.0f ms",
-                       stats.promptTokens, stats.replyTokens, stats.acceptedDrafts, stats.drafted, stats.prefillMs + stats.generateMs)
-                if once.claim() {
-                    continuation.resume(returning: .text(PolishPrompt.joinReplies(pieces: pieces, replies: replies)))
-                }
+                os_log(.info, log: polishLog, "rewrite: %d of %d pieces, %d prompt tokens (%d prepared), %d reply tokens, %d of %d drafts accepted (%d of %d from the transcript), %.0f ms",
+                       progress.polished, progress.pieces.count, stats.promptTokens, stats.reusedTokens, stats.replyTokens,
+                       stats.acceptedDrafts, stats.drafted, stats.lookupAccepted, stats.lookupDrafted, stats.prefillMs + stats.generateMs)
+                if progress.claim() { continuation.resume(returning: progress.reply()) }
             }
         }
     }
@@ -98,21 +154,37 @@ final class PolishEngine: @unchecked Sendable {
         queue.async { [self] in failedFiles = nil }
     }
 
-    /// Frees the model now (Polish switched off, or another model chosen).
+    /// Frees the model now and keeps it freed (Polish switched off, or
+    /// another model chosen, which `keepReady` then loads).
     func unload() {
         queue.async { [self] in
-            llama = nil
-            idleTimer?.cancel()
-            idleTimer = nil
+            wanted = nil
+            free()
         }
+    }
+
+    /// On Quit: frees the model before `exit()` runs ggml's static teardown,
+    /// which asserts if a Metal buffer is still alive. False when the model
+    /// was busy and could not be freed within a second (then the app skips
+    /// that teardown).
+    func shutDown() -> Bool {
+        let freed = DispatchSemaphore(value: 0)
+        queue.async { [self] in
+            isShutDown = true
+            wanted = nil
+            free()
+            freed.signal()
+        }
+        return freed.wait(timeout: .now() + 1) == .success
     }
 
     // MARK: - On the queue
 
-    private func prepare(_ request: Request) -> PolishLlama? {
-        if let llama, llama.files != request.files { self.llama = nil }
+    private func load(_ request: Request) -> PolishLlama? {
+        if let llama, llama.files != request.files { free() }
         if llama == nil {
-            guard failedFiles != request.files else { return nil }
+            // Not while memory is short; it is loaded again when there is room.
+            guard failedFiles != request.files, !memoryShort, !isShutDown else { return nil }
             let started = DispatchTime.now()
             do {
                 llama = try PolishLlama(files: request.files)
@@ -136,38 +208,83 @@ final class PolishEngine: @unchecked Sendable {
             if !wasPrimed {
                 os_log(.info, log: polishLog, "instructions processed in %.0f ms", DictationTimings.milliseconds(since: started))
             }
+            readyLock.withLock { readyFor = (request.files, request.glossary) }
             return llama
         } catch {
             os_log(.error, log: polishLog, "instructions failed: %{public}@", String(describing: error))
-            self.llama = nil
+            free()
             return nil
         }
     }
 
-    private func scheduleUnload() {
-        idleTimer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + PolishSettings.idleUnload)
-        timer.setEventHandler { [weak self] in
-            self?.llama = nil
-            self?.idleTimer = nil
-            os_log(.info, log: polishLog, "model unloaded after idle time")
+    private static func bare(_ request: Request) -> Request {
+        var bare = request
+        bare.context = PolishPrompt.Context()
+        return bare
+    }
+
+    private func free() {
+        readyLock.withLock { readyFor = nil }
+        llama = nil
+    }
+
+    /// Frees the model when macOS warns that memory is short (its weights
+    /// are mapped from the file and could be paged out anyway; its working
+    /// memory could not), and loads it again once memory has stayed normal
+    /// for `reloadAfterPressure`.
+    private func watchMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: queue)
+        source.setEventHandler { [weak self, unowned source] in
+            guard let self else { return }
+            let event = source.data
+            reloadTimer?.cancel()
+            reloadTimer = nil
+            if event.contains(.warning) || event.contains(.critical) {
+                memoryShort = true
+                if llama != nil {
+                    free()
+                    os_log(.info, log: polishLog, "model freed: memory is short")
+                }
+            } else if event.contains(.normal), memoryShort {
+                let timer = DispatchSource.makeTimerSource(queue: queue)
+                timer.schedule(deadline: .now() + Self.reloadAfterPressure)
+                timer.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    memoryShort = false
+                    reloadTimer = nil
+                    if let wanted { _ = load(wanted) }
+                }
+                timer.resume()
+                reloadTimer = timer
+            }
         }
-        timer.resume()
-        idleTimer = timer
+        source.resume()
+        pressureSource = source
     }
 }
 
-/// Resumes a continuation once, whichever of two paths gets there first.
-private final class Once<Value>: @unchecked Sendable {
+/// One reply's pieces and what is done of them, shared by the engine's queue
+/// and the deadline's timer; whichever claims it first answers.
+private final class ReplyPieces: @unchecked Sendable {
+    let pieces: [String]
     private let lock = NSLock()
     private var claimed = false
     private var startedFlag = false
+    private var replies: [String] = []
+
+    init(pieces: [String]) {
+        self.pieces = pieces
+    }
 
     var isClaimed: Bool { lock.withLock { claimed } }
     var started: Bool {
         get { lock.withLock { startedFlag } }
         set { lock.withLock { startedFlag = newValue } }
+    }
+    var polished: Int { lock.withLock { replies.count } }
+
+    func done(_ index: Int, _ reply: String) {
+        lock.withLock { if index == replies.count { replies.append(reply) } }
     }
 
     func claim() -> Bool {
@@ -176,6 +293,15 @@ private final class Once<Value>: @unchecked Sendable {
             claimed = true
             return true
         }
+    }
+
+    /// The answer as things stand: every piece done, some (then the rest
+    /// as given), or none.
+    func reply() -> PolishEngine.Reply {
+        let (done, started) = lock.withLock { (replies, startedFlag) }
+        if done.isEmpty { return .skipped(started ? .late : .notReady) }
+        let text = PolishPrompt.joinReplies(pieces: pieces, replies: done + pieces.dropFirst(done.count))
+        return done.count == pieces.count ? .text(text) : .partial(text, polished: done.count, of: pieces.count)
     }
 }
 
@@ -238,6 +364,7 @@ final class PolishController {
         spaceNeeded = nil
         PolishEngine.shared.clearFailure()
         PolishEngine.shared.unload()
+        keepReady()
     }
 
     /// The model the current mode asks for, nil for Off.
@@ -272,13 +399,25 @@ final class PolishController {
         PolishProfiles.load(UserDefaults.standard.data(forKey: PolishProfiles.storageKey))
     }
 
-    /// A dictation started: warm the model while the user speaks. Returns
-    /// whether Polish will run (so the texting style can warm up too).
-    @discardableResult
-    func dictationStarted(glossary: [String]) -> Bool {
-        guard let request = request(glossary: glossary) else { return false }
-        PolishEngine.shared.warm(request)
-        return true
+    /// The Dictionary's words the model was last kept ready with.
+    @ObservationIgnored private var glossary: [String] = []
+
+    /// Keeps the chosen model loaded with its instructions processed, when
+    /// Polish is on and the model is installed: at launch, after waking, when
+    /// the Dictionary changes (`glossary`), and by itself after a download
+    /// or a change of model. Nothing when Polish is off or has no model.
+    func keepReady(glossary: [String]? = nil) {
+        if let glossary { self.glossary = glossary }
+        guard let request = request(glossary: self.glossary) else { return }
+        PolishEngine.shared.keepReady(request)
+    }
+
+    /// A dictation started: the request for the app it goes to, so its
+    /// context can be processed while the user speaks
+    /// (`PolishEngine.prepare`), or nil when Polish will not run.
+    func dictationStarted(glossary: [String], bundleIdentifier: String?, appName: String?) -> PolishEngine.Request? {
+        self.glossary = glossary
+        return request(glossary: glossary, bundleIdentifier: bundleIdentifier, appName: appName)
     }
 
     // MARK: - Download
@@ -337,6 +476,7 @@ final class PolishController {
         if engineFailed {
             engineFailed = false
             PolishEngine.shared.clearFailure()
+            keepReady()
         } else {
             download()
         }
@@ -347,8 +487,10 @@ final class PolishController {
         pollTimer?.invalidate()
         pollTimer = nil
         readStatus()
-        if downloadStatus?.state == .ready || downloadStatus?.state == .cancelled { downloadStatus = nil }
+        let ready = downloadStatus?.state == .ready
+        if ready || downloadStatus?.state == .cancelled { downloadStatus = nil }
         filesRevision += 1
+        if ready { keepReady() }
     }
 
     private func readStatus() {

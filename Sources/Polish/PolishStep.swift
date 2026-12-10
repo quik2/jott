@@ -12,6 +12,10 @@ enum PolishStep {
         case fellBack(PolishGuard.Rejection)
         /// The model did not run, or did not finish in time; the rule-cleaned text was typed.
         case skipped(Skip)
+        /// A long dictation of which only the first `polished` of `of`
+        /// pieces were done in time: their replies were typed, and the rest
+        /// as the rules left it.
+        case partly(polished: Int, of: Int)
     }
 
     enum Skip: String, Equatable {
@@ -89,7 +93,8 @@ enum PolishStep {
     /// `dictionary`: the Dictionary's words. `chat`: personal or work
     /// messages, where a semicolon reads stiff. `fallback`: what a refusal
     /// types when it is not `input` (the rules' text, when the model was
-    /// given Whisper's).
+    /// given Whisper's). `pieces`: only some pieces of a long dictation were
+    /// polished (the reply holds the rest as given).
     static func finish(
         input: String,
         reply: String,
@@ -98,7 +103,8 @@ enum PolishStep {
         keepsCode: Bool = false,
         dictionary: [String] = [],
         chat: Bool = false,
-        fallback: ReplacementRules.Output? = nil
+        fallback: ReplacementRules.Output? = nil,
+        pieces: (polished: Int, of: Int)? = nil
     ) -> Result {
         let cleaned = withDictatedEmoji(
             plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
@@ -107,7 +113,8 @@ enum PolishStep {
         if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
             return Result(text: fallback?.text ?? input, outcome: .fellBack(why), protected: fallback?.protected ?? inputProtected)
         }
-        return Result(text: cleaned, outcome: .polished, protected: ranges(of: protectedTexts, in: cleaned))
+        let outcome = pieces.map { Outcome.partly(polished: $0.polished, of: $0.of) } ?? .polished
+        return Result(text: cleaned, outcome: outcome, protected: ranges(of: protectedTexts, in: cleaned))
     }
 
     /// Jot types plain text: the model's Markdown and HTML (`code`, **bold**,
@@ -239,13 +246,15 @@ enum PolishStep {
     // MARK: - The history row
 
     /// The words for the timings line (never any text): "polish 412 ms",
-    /// "polish fell back (answered) 380 ms", "polish skipped (late) 2000 ms".
+    /// "polish fell back (answered) 380 ms", "polish skipped (late) 2000 ms",
+    /// "polish 2 of 3 pieces (late) 4800 ms".
     static func summary(_ outcome: Outcome, milliseconds: Double) -> String {
         let time = DictationTimings.format(milliseconds)
         switch outcome {
         case .polished: return "polish \(time)"
         case .fellBack(let why): return "polish fell back (\(why.rawValue)) \(time)"
         case .skipped(let why): return "polish skipped (\(why.rawValue)) \(time)"
+        case .partly(let polished, let of): return "polish \(polished) of \(of) pieces (\(Skip.late.rawValue)) \(time)"
         }
     }
 }

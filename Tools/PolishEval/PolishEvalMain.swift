@@ -9,7 +9,9 @@ import FoundationModels
 ///
 ///   PolishEval --model <gguf> [--draft <gguf>] --input <jsonl> [--glossary <file>]
 ///              [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N]
-///              [--no-screen] [--no-past] [--template chatml] [--style <style.json>] [--rules-input] [--show]
+///              [--no-screen] [--no-past] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B]
+///              [--no-lead] [--deadline F [--large]] [--template chatml] [--style <style.json>]
+///              [--rules-input] [--show]
 ///   PolishEval --apple --input <jsonl> ...    (Apple's on-device model, for comparison)
 ///   PolishEval --rescore <out.jsonl> --input <jsonl>   (the guard again over saved replies)
 ///
@@ -92,7 +94,10 @@ struct PolishEvalMain {
         var flags: Set<String> = []
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
-            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--rules-input"].contains(argument) { flags.insert(argument); continue }
+            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--rules-input", "--no-lookup", "--no-lead", "--large"].contains(argument) {
+                flags.insert(argument)
+                continue
+            }
             guard argument.hasPrefix("--"), !arguments.isEmpty else { usage() }
             options[argument] = arguments.removeFirst()
         }
@@ -111,7 +116,20 @@ struct PolishEvalMain {
         var llamaOptions = PolishLlama.Options()
         if let value = options["--draft-max"].flatMap(Int.init) { llamaOptions.draftMax = value }
         if let value = options["--context-length"].flatMap(UInt32.init) { llamaOptions.contextLength = value }
+        if flags.contains("--no-lookup") { llamaOptions.lookup = nil }
+        if let value = options["--lookup-count"].flatMap(Int.init) { llamaOptions.lookup?.count = value }
+        if let value = options["--lookup-ngram"] {
+            // "3" or "2-3": the n-gram lengths tried, longest first.
+            let bounds = value.split(separator: "-").compactMap { Int($0) }
+            if let low = bounds.first { llamaOptions.lookup?.shortest = low; llamaOptions.lookup?.longest = bounds.last ?? low }
+        }
+
         let chunkWords = options["--chunk"].flatMap(Int.init) ?? PolishPrompt.chunkWords
+        // --deadline F: give each row F times the app's deadline (Max's with
+        // --large), as the app
+        // does: a piece that cannot make it stops early and the pieces done are kept.
+        let deadlineScale = options["--deadline"].flatMap(Double.init)
+        var late = 0, partly = 0, gaveUpEarlyMs: [Double] = []
 
         var llama: PolishLlama?
         if !rescoring, !apple, let modelPath = options["--model"] {
@@ -161,6 +179,8 @@ struct PolishEvalMain {
         var unchecked = PolishMetrics.Summary(), final = PolishMetrics.Summary()
         var rejections: [String: Int] = [:]
         var latencies: [String: [Double]] = [:]
+        /// Per length bucket, each row's time split: prefill, generation and the rest.
+        var splits: [String: [(prefill: Double, generate: Double, other: Double, tokens: Int, drafted: Int, accepted: Int)]] = [:]
         var contextMs: [Double] = []
         var stats = PolishLlama.Stats()
         var wordsChanged = 0, inputWordCount = 0, rowsWithPast = 0, rowsWithScreen = 0
@@ -211,7 +231,16 @@ struct PolishEvalMain {
                 if !context.ownWriting.isEmpty { rowsWithPast += 1 }
             }
 
+            // As in the app, the start of the request (the context but the
+            // texts picked for being like the dictation) is processed while
+            // the user speaks, before Polish's time starts.
+            if let llama, !flags.contains("--no-lead"), !input.isEmpty {
+                var known = context
+                known.ownWriting = []
+                do { try llama.prepare(template(PolishPrompt.lead(known), chatML: chatML)) } catch { fail("prepare failed: \(error)") }
+            }
             let started = DispatchTime.now()
+            let statsBefore = stats
             var replies: [String] = []
             var failed = false
             let pieces = (chunkWords > 0 ? PolishPrompt.chunks(input, maxWords: chunkWords) : [input]).filter { !$0.isEmpty }
@@ -227,16 +256,26 @@ struct PolishEvalMain {
                     }
                 }
             } else if let llama {
+                let seconds = deadlineScale.map { $0 * PolishStep.deadline(words: PolishText.words(input).count,
+                                                                            large: flags.contains("--large")) }
+                let deadline = seconds.map { started + $0 }
                 for piece in pieces {
                     do {
                         let reply = try llama.reply(
                             to: template(PolishPrompt.request(piece, context: context), chatML: chatML),
-                            maxTokens: PolishPrompt.maxReplyTokens(for: piece), stats: &stats)
-                        replies.append(PolishPrompt.cleanedReply(reply ?? ""))
+                            maxTokens: PolishPrompt.maxReplyTokens(for: piece), deadline: deadline, stats: &stats)
+                        guard let reply else {
+                            let left = Double(deadline!.uptimeNanoseconds) / 1e6 - Double(DispatchTime.now().uptimeNanoseconds) / 1e6
+                            gaveUpEarlyMs.append(max(0, left))
+                            break
+                        }
+                        replies.append(PolishPrompt.cleanedReply(reply))
                     } catch {
                         failed = true
                     }
                 }
+                if replies.isEmpty, deadline != nil, !failed { late += 1 }
+                else if replies.count < pieces.count, !failed { partly += 1; replies += pieces.dropFirst(replies.count) }
             }
             let reply = rescoring ? replies[0] : PolishPrompt.joinReplies(pieces: pieces, replies: replies)
             let polished = input.isEmpty || failed
@@ -251,7 +290,13 @@ struct PolishEvalMain {
             let result = PolishStep.Result(text: styled.text, outcome: polished.outcome, protected: [])
             let milliseconds = DictationTimings.milliseconds(since: started)
             let words = PolishText.words(row.raw).count
-            latencies[words <= 20 ? "s" : words <= 80 ? "m" : "l", default: []].append(milliseconds)
+            let bucket = words <= 20 ? "s" : words <= 80 ? "m" : "l"
+            latencies[bucket, default: []].append(milliseconds)
+            let rowPrefill = stats.prefillMs - statsBefore.prefillMs, rowGenerate = stats.generateMs - statsBefore.generateMs
+            let rowDrafted = stats.drafted - statsBefore.drafted, rowAccepted = stats.acceptedDrafts - statsBefore.acceptedDrafts
+            let rowTokens = stats.replyTokens - statsBefore.replyTokens
+            splits[bucket, default: []].append((rowPrefill, rowGenerate, max(0, milliseconds - rowPrefill - rowGenerate),
+                                                rowTokens, rowDrafted, rowAccepted))
             if case .fellBack(let why) = result.outcome { rejections[why.rawValue, default: 0] += 1 }
             if case .skipped(let why) = result.outcome { rejections["skipped " + why.rawValue, default: 0] += 1 }
 
@@ -276,7 +321,9 @@ struct PolishEvalMain {
                 print("\(problems.isEmpty ? "PASS" : "FAIL") \(id)\(problems.isEmpty ? "" : ": " + problems.joined(separator: ", "))")
             }
             if flags.contains("--show") {
-                print("--- \(id)  \(PolishStep.summary(result.outcome, milliseconds: milliseconds))\(rowFlags.isEmpty ? "" : "  flags: \(rowFlags.joined(separator: ","))")")
+                print("--- \(id)  \(PolishStep.summary(result.outcome, milliseconds: milliseconds))\(rowFlags.isEmpty ? "" : "  flags: \(rowFlags.joined(separator: ","))")"
+                      + String(format: "  (prefill %.0f ms, generation %.0f ms, %d tokens, drafts %d of %d)",
+                               rowPrefill, rowGenerate, rowTokens, rowAccepted, rowDrafted))
                 print("in:     \(input)\nreply:  \(reply)\nfinal:  \(result.text)\ntarget: \(target)")
                 if hint != nil { print("style:  \(styled.note); examples: \(context.ownWriting.joined(separator: " | "))") }
             }
@@ -285,6 +332,8 @@ struct PolishEvalMain {
                     "id": id, "input": input, "reply": reply, "final": result.text, "target": target,
                     "outcome": PolishStep.summary(result.outcome, milliseconds: milliseconds), "ms": milliseconds,
                     "flags": rowFlags, "past": context.ownWriting.count,
+                    "prefillMs": rowPrefill, "generateMs": rowGenerate, "replyTokens": rowTokens,
+                    "drafted": rowDrafted, "accepted": rowAccepted,
                 ]
                 output.write(try! JSONSerialization.data(withJSONObject: record) + Data("\n".utf8))
             }
@@ -293,6 +342,10 @@ struct PolishEvalMain {
             }
         }
         if acceptanceRows > 0 { print("acceptance: \(accepted) of \(acceptanceRows) passed") }
+        if deadlineScale != nil {
+            print(String(format: "deadline: %d late, %d partly polished; gave up with a median of %.0f ms left (max %.0f ms)",
+                         late, partly, percentile(gaveUpEarlyMs, 0.5), gaveUpEarlyMs.max() ?? 0))
+        }
         print(raw.line("raw"))
         print(rules.line("rules"))
         print(unchecked.line("model reply"))
@@ -313,16 +366,28 @@ struct PolishEvalMain {
             let label = ["s": "<=20 words", "m": "21-80 words", "l": ">80 words"][bucket]!
             print(String(format: "latency %@: n %d, median %.0f ms, p90 %.0f ms, max %.0f ms",
                          label, values.count, percentile(values, 0.5), percentile(values, 0.9), values.max() ?? 0))
+            if let rows = splits[bucket], rows.contains(where: { $0.prefill + $0.generate > 0 }) {
+                let tokens = rows.map(\.tokens).reduce(0, +), generate = rows.map(\.generate).reduce(0, +)
+                let drafted = rows.map(\.drafted).reduce(0, +), accepted = rows.map(\.accepted).reduce(0, +)
+                print(String(format: "  split: prefill median %.0f ms (p90 %.0f), generation median %.0f ms (p90 %.0f), other median %.0f ms; %.1f reply tokens/s, drafts accepted %d of %d (%.0f%%)",
+                             percentile(rows.map(\.prefill), 0.5), percentile(rows.map(\.prefill), 0.9),
+                             percentile(rows.map(\.generate), 0.5), percentile(rows.map(\.generate), 0.9),
+                             percentile(rows.map(\.other), 0.5), Double(tokens) / max(0.001, generate / 1000),
+                             accepted, drafted, 100 * Double(accepted) / Double(max(1, drafted))))
+            }
         }
         if !contextMs.isEmpty {
             print(String(format: "past-writing pick (history vectors cached): median %.1f ms, p90 %.1f ms, max %.1f ms",
                          percentile(contextMs, 0.5), percentile(contextMs, 0.9), contextMs.max() ?? 0))
         }
-        print(String(format: "prompt tokens %d (%.0f a request), drafts accepted %d of %d (%.0f%%), reply tokens %d, prefill %.0f ms, generation %.0f ms (%.1f tokens/s), peak footprint %.0f MB",
-                     stats.promptTokens, Double(stats.promptTokens) / Double(max(1, rows.count)),
+        print(String(format: "prompt tokens %d (%.0f a request) after %d already processed, drafts accepted %d of %d (%.0f%%), from the transcript %d of %d, reply tokens %d in %d passes (%.2f a pass), prefill %.0f ms, generation %.0f ms (%.1f tokens/s), peak footprint %.0f MB",
+                     stats.promptTokens, Double(stats.promptTokens) / Double(max(1, rows.count)), stats.reusedTokens,
                      stats.acceptedDrafts, stats.drafted, 100 * Double(stats.acceptedDrafts) / Double(max(1, stats.drafted)),
-                     stats.replyTokens, stats.prefillMs, stats.generateMs,
+                     stats.lookupAccepted, stats.lookupDrafted, stats.replyTokens, stats.steps,
+                     Double(stats.replyTokens) / Double(max(1, stats.steps)), stats.prefillMs, stats.generateMs,
                      Double(stats.replyTokens) / max(0.001, stats.generateMs / 1000), peakFootprintMB()))
+        print("passes by tokens checked: " + stats.passSizes.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
+              + ", draft head passes \(stats.headPasses)")
     }
 
     static let embedder: (any SentenceEmbedder)? = NLSentenceEmbedder()
@@ -439,7 +504,7 @@ struct PolishEvalMain {
     }
 
     static func usage() -> Never {
-        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--rules-input] [--no-draft] [--no-screen] [--no-past] [--show]")
+        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--rules-input] [--no-draft] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B] [--no-lead] [--deadline F [--large]] [--no-screen] [--no-past] [--show]")
     }
 
     static func fail(_ message: String) -> Never {
