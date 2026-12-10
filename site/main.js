@@ -1,6 +1,6 @@
 // Jott landing page. No dependencies, no network requests.
 
-const REPO_URL = "https://github.com/OWNER/jot";
+const REPO_URL = "https://github.com/quik2/jott";
 
 document.querySelectorAll("[data-repo]").forEach((a) => (a.href = REPO_URL));
 document.querySelectorAll("[data-download]").forEach((a) => (a.href = `${REPO_URL}/releases/latest`));
