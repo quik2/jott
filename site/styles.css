@@ -11,7 +11,7 @@
   --bg: #fbfbfa;
   --ink: #101215;
   --ink-2: #555b64;
-  --ink-3: #8a9099;
+  --ink-3: #6c727b; /* 4.6:1 on --bg, AA for small text */
   --line: rgba(16, 18, 21, 0.08);
   --line-2: rgba(16, 18, 21, 0.12);
 
@@ -653,7 +653,7 @@ h2 {
 
 /* ---------- Two-tone headings: a strong line, then a grey one ---------- */
 h2 .h-a, h2 .h-b { display: block; }
-h2 .h-b { color: #a3a8b0; }
+h2 .h-b { color: #8d929b; } /* 3:1 on --bg, AA for large text */
 
 /* ---------- Keys: six features set into a ghosted Mac keyboard, fn glowing ----------
    One unit (--u) is a letter key. Feature keys are 2u wide and sit where Q W / E R, A S / D F
