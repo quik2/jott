@@ -1,4 +1,4 @@
-// Jot landing page. No dependencies, no network requests.
+// Jott landing page. No dependencies, no network requests.
 
 const REPO_URL = "https://github.com/OWNER/jot";
 
@@ -166,7 +166,7 @@ const HERO_SCRIPTS = [
   {
     said: "*um ok so i get off at like five thirty, then i gotta drop the dog at my mom's, so ~probably ~like ~six ~fifteen, ~no ~wait six thirty, *and *uh i can grab the ice and the speaker",
     out: ["off at 5:30, gotta drop the dog at my moms so 6:30? i'll grab ice + the speaker"],
-    // Not dictated: Jot adds it from context and how you text, a beat after the words land.
+    // Not dictated: Jott adds it from context and how you text, a beat after the words land.
     // (Not 🫡: macOS 26's Apple Color Emoji ships that glyph cut in half, in every app.)
     tone: "🤙",
   },
@@ -188,7 +188,7 @@ async function runHero() {
   const win = stage.querySelector(".hero-win");
   const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-  // Words are typed in front of the caret, so it always sits at the end; Jot's emoji pops in
+  // Words are typed in front of the caret, so it always sits at the end; Jott's emoji pops in
   // last. When the draft wraps, the field eases taller (the window itself never changes size).
   const field = body.parentElement;
   const fitField = () => {

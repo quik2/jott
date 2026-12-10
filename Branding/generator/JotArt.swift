@@ -1,4 +1,4 @@
-// JotArt.swift: the Jot brand generator.
+// JotArt.swift: the Jott brand generator.
 //
 // Every asset is drawn in code from one vector mark: a single brush stroke
 // (a quick handwritten scribble) and an aqua dot, on a cream tile. The stroke's
@@ -254,7 +254,7 @@ func tileSVG() -> String {
 
 // MARK: - Icon Composer bundle (macOS 26)
 
-/// out/Jot.icon: the stroke and the dot as two vector layers over a cream
+/// out/Jott.icon: the stroke and the dot as two vector layers over a cream
 /// fill, with a dark appearance (cream becomes charcoal, the stroke white).
 /// Icon Composer's 1024 artboard is the tile, so each layer maps the tile's
 /// box onto 1024 x 1024;
@@ -410,7 +410,7 @@ func sizeSheet(_ path: String) {
     let sizes = [1024, 512, 256, 128, 64, 32, 16]
     let W = 2440, Hh = 1340
     let ctx = makeCtx(W, Hh, srgb(0xF4F1EC))
-    label(ctx, "Jot app icon: sizes (1x pixels; light and dark tile)", 60, CGFloat(Hh) - 70, size: 30, color: srgb(0x2B2926), weight: 0.3)
+    label(ctx, "Jott app icon: sizes (1x pixels; light and dark tile)", 60, CGFloat(Hh) - 70, size: 30, color: srgb(0x2B2926), weight: 0.3)
     for (row, bg) in [(0, UInt32(0xECE9E4)), (1, 0x1E1E20)] {
         let top = 110 + CGFloat(row) * 610
         ctx.setFillColor(srgb(bg)); ctx.fill(CGRect(x: 40, y: CGFloat(Hh) - top - 580, width: CGFloat(W - 80), height: 580))
@@ -430,10 +430,10 @@ func systemSheet(_ others: [(String, CGImage)], _ path: String) {
     // A Dock-like strip on light and dark wallpapers at 128, 64 and 32 px.
     let W = 2000, Hh = 1180
     let ctx = makeCtx(W, Hh, srgb(0xF4F1EC))
-    label(ctx, "Jot next to macOS 26 system icons", 60, CGFloat(Hh) - 66, size: 30, color: srgb(0x2B2926), weight: 0.3)
+    label(ctx, "Jott next to macOS 26 system icons", 60, CGFloat(Hh) - 66, size: 30, color: srgb(0x2B2926), weight: 0.3)
     var all: [(String, (Int) -> CGImage)] = others.map { o in (o.0, { px in
         let c = bitmap(px, px); c.draw(o.1, in: CGRect(x: 0, y: 0, width: px, height: px)); return c.makeImage()! }) }
-    all.insert(("Jot", { appIcon(px: $0) }), at: min(2, all.count))
+    all.insert(("Jott", { appIcon(px: $0) }), at: min(2, all.count))
     for (row, dark) in [false, true].enumerated() {
         let top = 100 + CGFloat(row) * 540
         let wall = dark ? (srgb(0x3A3F4A), srgb(0x15171C)) : (srgb(0xDCE6EE), srgb(0xF2E9DD))
@@ -579,7 +579,7 @@ func writeDMG(_ path1x: String, _ path2x: String) {
         // the chevron is the only colour in the window: Lagoon
         ctx.setStrokeColor(srgb(0x1FB6D5, 0.95)); ctx.setLineWidth(2.4); ctx.setLineCap(.round); ctx.setLineJoin(.round)
         ctx.move(to: CGPoint(x: 410, y: y0 + 7)); ctx.addLine(to: CGPoint(x: 418, y: y0)); ctx.addLine(to: CGPoint(x: 410, y: y0 - 7)); ctx.strokePath()
-        label(ctx, "Drag Jot to Applications", 330, flipY(318) - 26, size: 13, color: srgb(0x6E655B), weight: 0.0, center: true)
+        label(ctx, "Drag Jott to Applications", 330, flipY(318) - 26, size: 13, color: srgb(0x6E655B), weight: 0.0, center: true)
         label(ctx, "Say it messy. Send it clean.", 330, flipY(318) - 44, size: 11, color: srgb(0x9A9085), center: true)
         savePNG(ctx.makeImage()!, scale == 1 ? path1x : path2x, dpi: 72 * scale)
     }
@@ -590,10 +590,10 @@ func dmgPreview(_ bg2x: String, _ appsIcon: CGImage?, _ path: String) {
     guard let bg = loadCG(bg2x) else { return }
     let ctx = makeCtx(1320, 800 + 56, srgb(0xD8D8D8))
     ctx.setFillColor(srgb(0xEDEAE6)); ctx.fill(CGRect(x: 0, y: 800, width: 1320, height: 56))
-    label(ctx, "Jot", 660, 818, size: 26, color: srgb(0x4A4640), weight: 0.3, center: true)
+    label(ctx, "Jott", 660, 818, size: 26, color: srgb(0x4A4640), weight: 0.3, center: true)
     ctx.draw(bg, in: CGRect(x: 0, y: 0, width: 1320, height: 800))
     let iconPt: CGFloat = 128
-    for (p, im, name) in [(dmgApp, Optional(appIcon(px: 256)), "Jot"), (dmgApps, appsIcon, "Applications")] {
+    for (p, im, name) in [(dmgApp, Optional(appIcon(px: 256)), "Jott"), (dmgApps, appsIcon, "Applications")] {
         guard let im else { continue }
         let x = p.x * 2 - iconPt, yTop = p.y * 2 - iconPt + 56
         put(ctx, im, x, yTop, iconPt * 2)
@@ -619,7 +619,7 @@ func writeIcon() {
     savePNG(appIcon(px: 1024), "\(out)/AppIcon-1024.png")
     writeText(markSVG(), "\(out)/jot-mark.svg")
     writeIconset("\(root)/.build/AppIcon.iconset")
-    writeIconBundle("\(out)/Jot.icon")
+    writeIconBundle("\(out)/Jott.icon")
     savePNG(appIcon(px: 1024, dark: true), "\(ex)/AppIcon-dark-1024.png")
     sizeSheet("\(ex)/sheet-sizes.png")
     systemSheet(systemIcons(), "\(ex)/sheet-system.png")

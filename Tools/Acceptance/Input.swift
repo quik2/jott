@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-/// Synthetic key presses and clicks, posted at the HID tap so Jot's session
+/// Synthetic key presses and clicks, posted at the HID tap so Jott's session
 /// event tap sees them exactly as it sees a keyboard. Only fn, Space, Esc,
 /// Command (for the fn + Command toggle shortcut), Control + Option + V (the
 /// paste-last shortcut) and clicks are ever posted.
@@ -28,7 +28,7 @@ final class Input: @unchecked Sendable {
     private let source = CGEventSource(stateID: .hidSystemState)
 
     /// The flags a real keyboard reports with these modifiers down: the
-    /// generic mask plus the left-hand device bit (what Jot reads to tell the
+    /// generic mask plus the left-hand device bit (what Jott reads to tell the
     /// left and right keys apart).
     private func flags(for keys: Set<Key>) -> CGEventFlags {
         var raw: UInt64 = 0

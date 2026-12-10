@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import SwiftUI
 
-// SwiftUI views for the Jot pill. They read only `FlowPillModel`, so they
+// SwiftUI views for the Jott pill. They read only `FlowPillModel`, so they
 // can be rendered by the snapshot tool and driven by the preview app.
 //
 // Look: one Liquid Glass capsule (macOS 26 `glassEffect`) with accent life
@@ -125,7 +125,7 @@ enum FlowPillFonts {
         guard !registered else { return }
         registered = true
         // In the app, AppDelegate registers Figtree once at launch (for the
-        // Jot window too); the pill tools still register it here.
+        // Jott window too); the pill tools still register it here.
         guard !hasFigtree else { return }
         guard let dir = directory ?? Bundle.main.resourceURL?.appendingPathComponent("Fonts"),
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
@@ -244,7 +244,7 @@ struct FlowPillRootView: View {
         .flowPillAnimation(FlowPillMotion.pop, reduce: a.reduceMotion, value: model.hint)
         .opacity(model.isInvisible ? 0 : 1)
         .animation(.easeInOut(duration: 0.2), value: model.isInvisible)
-        // The pill is dark glass whatever the system, Jot's window setting
+        // The pill is dark glass whatever the system, Jott's window setting
         // or the app behind it (the panel is dark too, FlowPillController).
         .environment(\.colorScheme, .dark)
     }
@@ -445,15 +445,15 @@ struct FlowPillView: View {
 
     private func accessibilityLabel(_ s: FlowPillState) -> String {
         switch s {
-        case .hidden, .resting: return "Jot"
-        case .ready: return "Jot, click to dictate"
-        case .initializing: return "Jot, starting the microphone"
-        case .listening, .handsFree: return "Jot, listening"
-        case .processing: return "Jot, transcribing"
-        case .success: return "Jot, text inserted"
-        case .warmingUp: return "Jot, getting ready"
-        case .unavailable: return "Jot, dictation unavailable"
-        case .error: return "Jot, something went wrong"
+        case .hidden, .resting: return "Jott"
+        case .ready: return "Jott, click to dictate"
+        case .initializing: return "Jott, starting the microphone"
+        case .listening, .handsFree: return "Jott, listening"
+        case .processing: return "Jott, transcribing"
+        case .success: return "Jott, text inserted"
+        case .warmingUp: return "Jott, getting ready"
+        case .unavailable: return "Jott, dictation unavailable"
+        case .error: return "Jott, something went wrong"
         }
     }
 }

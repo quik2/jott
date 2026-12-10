@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `make pill-snapshots`: renders the Jot pill as the window server draws it
+/// `make pill-snapshots`: renders the Jott pill as the window server draws it
 /// (real Liquid Glass needs the window server; `ImageRenderer` draws no glass).
 ///
 /// Each render is a borderless window of this process holding a synthetic
@@ -106,7 +106,7 @@ enum SnapshotCases {
         },
         SnapshotCase(name: "12 long error card") { m in
             m.showingError = true
-            m.notice = FlowPillNotice(status: .error, title: "Transcription failed: the speech model could not be loaded from the app bundle. Reinstall Jot and try again.")
+            m.notice = FlowPillNotice(status: .error, title: "Transcription failed: the speech model could not be loaded from the app bundle. Reinstall Jott and try again.")
         },
         SnapshotCase(name: "13 info card") { m in
             m.notice = FlowPillNotice(status: .info, title: "Copied instead of pasted", action: .init(title: "Undo") {})
@@ -440,7 +440,7 @@ struct StateSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text("Jot pill · \(appearanceName)").frame(width: SnapshotRunner.labelWidth, alignment: .leading)
+                Text("Jott pill · \(appearanceName)").frame(width: SnapshotRunner.labelWidth, alignment: .leading)
                 ForEach(Backdrop.allCases, id: \.self) { b in
                     Text(b.title).frame(width: SnapshotRunner.cell.width)
                 }

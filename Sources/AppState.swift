@@ -138,7 +138,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let dictationAudioInterruptionEnabledStorageKey = "dictation_audio_interruption_enabled"
     private let pasteAfterShortcutReleaseDelay: TimeInterval = 0.03
     private let pressEnterAfterPasteDelay: TimeInterval = 0.2
-    /// One wait for both: after Jot's ⌘V, before the clipboard is touched
+    /// One wait for both: after Jott's ⌘V, before the clipboard is touched
     /// again (the next item of a burst, or putting the user's clipboard
     /// back). Apps read the clipboard when they handle the ⌘V, and some
     /// (Electron apps, busy browsers) do that late; 1 s is the delay that
@@ -281,16 +281,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// `LocalWhisperEngine.shared.state`, on the main thread).
     @Published private(set) var speechEngineState: WhisperEngineState = .loading
     /// True while the hold-to-talk shortcut is physically held (from the
-    /// global shortcut monitor). Drives the keycaps in the Jot window.
+    /// global shortcut monitor). Drives the keycaps in the Jott window.
     @Published private(set) var isHoldShortcutPressed = false
     /// Called on the main thread just before the recorder opens the
     /// microphone, so the window's level meter can let go of the device first.
     var onRecordingWillStart: (() -> Void)?
     @Published var pipelineHistory: [PipelineHistoryItem] = []
     /// History's "From screen" line: the names "Use what's on screen" added to
-    /// Whisper's prompt, by history row, for dictations since Jot started.
+    /// Whisper's prompt, by history row, for dictations since Jott started.
     /// In memory only: never written to history, logs or disk, and gone when
-    /// Jot quits (docs/DESIGN.md, "What's on screen").
+    /// Jott quits (docs/DESIGN.md, "What's on screen").
     @Published private(set) var sessionScreenWords: [UUID: [String]] = [:]
     @Published var historyRetention: HistoryRetention {
         didSet {
@@ -313,7 +313,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var dictationStyles: [AppKind: DictationStyle] = DictationStyleStore.load(from: .standard) {
         didSet { DictationStyleStore.save(dictationStyles, to: .standard) }
     }
-    /// The Dictionary's replacements ("when Jot hears X, write Y"), oldest
+    /// The Dictionary's replacements ("when Jott hears X, write Y"), oldest
     /// first; UserDefaults `dictionary_replacements` (`ReplacementStore`).
     @Published var replacements: [DictionaryReplacement] = ReplacementStore.load(from: .standard) {
         didSet { ReplacementStore.save(replacements, to: .standard) }
@@ -385,7 +385,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// Ids for "paste last dictation", which joins the same line.
     private var nextPasteLastID: UInt64 = 1 << 62
     /// The user's clipboard while a burst of deliveries is going out (taken
-    /// before the first, put back after the last), and what Jot last wrote.
+    /// before the first, put back after the last), and what Jott last wrote.
     private var clipboardPlan: ClipboardPlan<PreservedPasteboardSnapshot?>?
     /// The app each dictation in flight may be typed into: the one in front
     /// when its recording stopped (Undo: when Undo was clicked).
@@ -712,7 +712,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// Contents are the UNIX timestamp (seconds, float) of when recording
     /// started — useful for stale-flag detection after an unclean exit.
     ///
-    /// Path: `~/Library/Application Support/Jot/is-recording` (the folder
+    /// Path: `~/Library/Application Support/Jott/is-recording` (the folder
     /// is named after the bundle, `AppName.displayName`).
     static func recordingStateFlagURL() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -1373,7 +1373,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// Esc, inside the event tap. Reads the session controller, which is
     /// current at this moment (AppState's own recording state may still be a
-    /// turn behind). Holding the dictation key: Esc is not Jot's and cancels
+    /// turn behind). Holding the dictation key: Esc is not Jott's and cancels
     /// nothing. Hands-free: cancels that recording only; dictations still
     /// transcribing carry on. Nothing recording: cancels every dictation
     /// still transcribing.
@@ -2237,7 +2237,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// What the steps after Whisper made of a transcript.
     private struct FinishedText {
         let finalTranscript: String
-        /// What Jot types with Polish off, when Polish changed the text.
+        /// What Jott types with Polish off, when Polish changed the text.
         var ruleText: String? = nil
         let outcome: TranscriptProcessingOutcome
         /// The fixed rules, the Replacements and Style (not Polish).
@@ -2278,7 +2278,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // app and a style is learned). With Polish on it brings the user's
         // own messages most like this one; with it off, only the switches,
         // and the sentence embedding is not loaded. Without it, Polish sees
-        // the texts Jot typed into this app before that are most like this one.
+        // the texts Jott typed into this app before that are most like this one.
         var request = polishRequest
         let hint: PersonalStyleHint?
         if var context = request?.context {
@@ -2343,7 +2343,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// model rewrites the replaced text and the guard refuses a broken reply
     /// (`PolishStep.finish`). Nil when Polish is off
     /// or has no model, or for a voice macro or "nothing heard": then nothing
-    /// differs from a Jot without Polish. Otherwise the result is the rewrite
+    /// differs from a Jott without Polish. Otherwise the result is the rewrite
     /// or, when it is refused or late, the replaced text unchanged, with a
     /// note for the timings line. Never waits past the deadline.
     private static func polish(
@@ -2448,7 +2448,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
     }
 
-    /// The texts Jot typed into this app before, newest first, for Polish's
+    /// The texts Jott typed into this app before, newest first, for Polish's
     /// "what they wrote here before" (`PastWriting`). Only what History
     /// still keeps; never a voice macro's text, an error or "Nothing heard".
     private func pastWritingCandidates(for bundleIdentifier: String?, excluding excluded: UUID? = nil) -> [PastWriting.Candidate] {
@@ -3025,7 +3025,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// One item is done (its paste has settled). The burst goes on only if
     /// the next item is ready now; otherwise the clipboard goes back at once
-    /// and a later item starts a new burst (never holding Jot's text on the
+    /// and a later item starts a new burst (never holding Jott's text on the
     /// clipboard while a slow transcription runs).
     private func finishDelivery(_ id: UInt64) {
         deliveryQueue.finished(id)
@@ -3041,7 +3041,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             changeCount: pasteboard.changeCount)
     }
 
-    /// Before Jot writes or restores: a copy the user made since Jot's last
+    /// Before Jott writes or restores: a copy the user made since Jott's last
     /// write becomes what the burst gives back.
     private func notePossibleUserCopy() {
         let pasteboard = NSPasteboard.general
@@ -3091,7 +3091,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// Puts one item's text on the clipboard (with `html` too, for an app
     /// that renders rich paste), marked transient for clipboard managers
     /// unless the user keeps dictations in their clipboard history. Text
-    /// that is not `shaped` for its field gets what Jot always added: a space
+    /// that is not `shaped` for its field gets what Jott always added: a space
     /// after sentence-ending punctuation (`PasteJoin.unread`).
     private func writeToClipboard(_ transcript: String, html: String? = nil, shaped: Bool = false) {
         let textToWrite = shaped ? transcript : PasteJoin.unread(transcript)

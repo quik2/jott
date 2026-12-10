@@ -160,7 +160,7 @@ final class LocalWhisperEngine: ObservableObject, @unchecked Sendable {
     /// The same with Whisper's initial prompt given as is (nil for none).
     /// The app always goes through `transcribe(fileURL:vocabulary:vad:)`;
     /// the vocabulary measurement tool uses this to compare prompts, and
-    /// `whisperCppTokens` to reproduce the prompt as Jot passed it before
+    /// `whisperCppTokens` to reproduce the prompt as Jott passed it before
     /// 0.3.1 (tokenized by whisper.cpp, see `WhisperPromptTokenizer`).
     func transcribe(
         fileURL: URL,

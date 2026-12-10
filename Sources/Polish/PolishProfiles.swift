@@ -9,7 +9,7 @@ struct PolishProfile: Codable, Equatable {
     /// The place in plain English ("A work chat with colleagues.").
     var setting: String
     /// The place shows Markdown, so code may be written in backticks
-    /// (`PolishStep.withoutMarkup`); everywhere else Jot types plain text.
+    /// (`PolishStep.withoutMarkup`); everywhere else Jott types plain text.
     var showsCode = false
 }
 

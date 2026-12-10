@@ -163,7 +163,7 @@ struct JotHistoryRow: View {
         }
         .font(JotFont.make(.small))
         .foregroundStyle(JotColor.tertiary)
-        .help("Names Jot read on screen and listened for in this dictation. Kept until Jot quits.")
+        .help("Names Jott read on screen and listened for in this dictation. Kept until Jott quits.")
         .transition(.opacity)
     }
 

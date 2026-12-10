@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-// Pure math for the Jot pill (the floating dictation pebble). No AppKit or
+// Pure math for the Jott pill (the floating dictation pebble). No AppKit or
 // SwiftUI here, so it compiles into the test runner and the snapshot tool.
 //
 // The pill is one glass capsule that changes shape: a small pebble with a lit
@@ -145,7 +145,7 @@ enum FlowPillGeometry {
     /// middle of the screen. While idle it reaches a further `idleReach` each
     /// way, so the small pebble is a ~108 x 44 pt target without drawing any bigger.
     /// How often the controller hit-tests the pointer. Fast near the pill,
-    /// where hover and clicks need it; slow anywhere else, so an idle Jot is
+    /// where hover and clicks need it; slow anywhere else, so an idle Jott is
     /// not woken 30 times a second for a pointer that is nowhere near. The
     /// margin is wide enough that the pointer is seen coming before it lands.
     static let hoverFastInterval: TimeInterval = 1.0 / 30

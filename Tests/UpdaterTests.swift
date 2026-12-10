@@ -49,7 +49,7 @@ enum UpdaterTests {
     }
 
     private static func testNames() {
-        for good in ["Jot-1.2.3.update.zip", "ggml-large-v3-turbo-q8_0.bin", "Jot.app", "a"] {
+        for good in ["Jott-1.2.3.update.zip", "ggml-large-v3-turbo-q8_0.bin", "Jott.app", "a"] {
             TestSupport.expect(UpdaterNames.isSafeFileName(good), "\(good) is safe")
         }
         for bad in ["", ".hidden", "-flag", "a/b", "..", "a..b", "a b", "a\\b", "a\u{0}b", "é", String(repeating: "a", count: 129),
@@ -66,15 +66,15 @@ enum UpdaterTests {
                     "owner/jot#x", String(repeating: "o", count: 40) + "/jot", "owner\\jot"] {
             TestSupport.expect(!UpdaterNames.isRepositorySlug(bad), "\(bad.debugDescription) is not a repository")
         }
-        TestSupport.expectEqual(UpdaterNames.updateZipName(app: "Jot", version: v("1.2.3")), "Jot-1.2.3.update.zip")
-        TestSupport.expectEqual(UpdaterNames.manifestName(app: "Jot", version: v("1.2.3")), "Jot-1.2.3.update.json")
-        TestSupport.expectEqual(UpdaterNames.fullZipName(app: "Jot", version: v("1.2.3")), "Jot-1.2.3.full.zip")
+        TestSupport.expectEqual(UpdaterNames.updateZipName(app: "Jott", version: v("1.2.3")), "Jott-1.2.3.update.zip")
+        TestSupport.expectEqual(UpdaterNames.manifestName(app: "Jott", version: v("1.2.3")), "Jott-1.2.3.update.json")
+        TestSupport.expectEqual(UpdaterNames.fullZipName(app: "Jott", version: v("1.2.3")), "Jott-1.2.3.full.zip")
     }
 
     private static func testURLPolicy() {
         let policy = UpdaterURLPolicy.release
         for good in ["https://api.github.com/repos/o/r/releases/latest",
-                     "https://github.com/o/r/releases/download/v1/Jot-1.update.zip",
+                     "https://github.com/o/r/releases/download/v1/Jott-1.update.zip",
                      "https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=x",
                      "https://objects.githubusercontent.com/x", "https://GitHub.com/x", "https://github.com:443/x"] {
             TestSupport.expect(policy.permits(URL(string: good)!), "\(good) is allowed")
@@ -99,8 +99,8 @@ enum UpdaterTests {
         TestSupport.expectEqual(UpdaterURLs.latestRelease(apiBase: api, repository: "owner/jot")?.absoluteString,
                                 "https://api.github.com/repos/owner/jot/releases/latest")
         TestSupport.expectEqual(UpdaterURLs.asset(downloadBase: downloads, repository: "owner/jot", version: v("1.2.3"),
-                                                  name: "Jot-1.2.3.update.zip")?.absoluteString,
-                                "https://github.com/owner/jot/releases/download/v1.2.3/Jot-1.2.3.update.zip")
+                                                  name: "Jott-1.2.3.update.zip")?.absoluteString,
+                                "https://github.com/owner/jot/releases/download/v1.2.3/Jott-1.2.3.update.zip")
         TestSupport.expect(UpdaterURLs.latestRelease(apiBase: api, repository: "owner/../x") == nil, "bad slug refused")
         TestSupport.expect(UpdaterURLs.asset(downloadBase: downloads, repository: "owner/jot", version: v("1"),
                                              name: "../x") == nil, "bad asset name refused")
@@ -109,13 +109,13 @@ enum UpdaterTests {
     private static func releaseJSON(tag: Any = "v1.2.3", draft: Any = false, prerelease: Any = false,
                                     assets: [[String: Any]]? = nil, extra: [String: Any] = [:]) -> Data {
         var root: [String: Any] = ["tag_name": tag, "draft": draft, "prerelease": prerelease,
-                                   "name": "Jot 1.2.3", "body": "notes", "html_url": "https://github.com/o/r"]
+                                   "name": "Jott 1.2.3", "body": "notes", "html_url": "https://github.com/o/r"]
         root["assets"] = assets ?? [
-            ["name": "Jot-1.2.3.update.json", "size": 900, "state": "uploaded",
+            ["name": "Jott-1.2.3.update.json", "size": 900, "state": "uploaded",
              "browser_download_url": "https://evil.example/ignored"],
-            ["name": "Jot-1.2.3.update.zip", "size": 15_000_000, "state": "uploaded"],
-            ["name": "Jot-1.2.3.full.zip", "size": 800_000_000, "state": "uploaded"],
-            ["name": "Jot-1.2.3.dmg", "size": 800_000_000, "state": "uploaded"],
+            ["name": "Jott-1.2.3.update.zip", "size": 15_000_000, "state": "uploaded"],
+            ["name": "Jott-1.2.3.full.zip", "size": 800_000_000, "state": "uploaded"],
+            ["name": "Jott-1.2.3.dmg", "size": 800_000_000, "state": "uploaded"],
         ]
         for (k, value) in extra { root[k] = value }
         return try! JSONSerialization.data(withJSONObject: root)
@@ -125,7 +125,7 @@ enum UpdaterTests {
         let release = try! UpdaterRelease.parse(releaseJSON())
         TestSupport.expectEqual(release.version.text, "1.2.3")
         TestSupport.expectEqual(release.assets.map(\.name),
-                                ["Jot-1.2.3.update.json", "Jot-1.2.3.update.zip", "Jot-1.2.3.full.zip", "Jot-1.2.3.dmg"])
+                                ["Jott-1.2.3.update.json", "Jott-1.2.3.update.zip", "Jott-1.2.3.full.zip", "Jott-1.2.3.dmg"])
         TestSupport.expectEqual(release.assets[1].size, 15_000_000)
 
         func refused(_ data: Data, _ why: String) {
@@ -145,52 +145,52 @@ enum UpdaterTests {
 
         // Unsafe or malformed assets are dropped, not trusted.
         let messy = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "../Jot-1.2.3.update.zip", "size": 10],
-            ["name": "Jot-1.2.3.update.zip", "size": "10"],
-            ["name": "Jot-1.2.3.update.zip", "size": 1.5],
-            ["name": "Jot-1.2.3.update.zip", "size": -1],
-            ["name": "Jot-1.2.3.update.zip", "size": 10, "state": "starter"],
-            ["name": "Jot-1.2.3.dmg", "size": 10, "state": "uploaded"],
+            ["name": "../Jott-1.2.3.update.zip", "size": 10],
+            ["name": "Jott-1.2.3.update.zip", "size": "10"],
+            ["name": "Jott-1.2.3.update.zip", "size": 1.5],
+            ["name": "Jott-1.2.3.update.zip", "size": -1],
+            ["name": "Jott-1.2.3.update.zip", "size": 10, "state": "starter"],
+            ["name": "Jott-1.2.3.dmg", "size": 10, "state": "uploaded"],
         ]))
-        TestSupport.expectEqual(messy.assets, [UpdaterAsset(name: "Jot-1.2.3.dmg", size: 10)])
+        TestSupport.expectEqual(messy.assets, [UpdaterAsset(name: "Jott-1.2.3.dmg", size: 10)])
     }
 
     private static func testAssetChoice() {
         let release = try! UpdaterRelease.parse(releaseJSON())
-        let choice = try! UpdaterAssetChoice.select(from: release, appName: "Jot")
-        TestSupport.expectEqual(choice.manifest.name, "Jot-1.2.3.update.json")
-        TestSupport.expectEqual(choice.updateZip.name, "Jot-1.2.3.update.zip")
-        TestSupport.expectEqual(choice.fullZip.name, "Jot-1.2.3.full.zip")
+        let choice = try! UpdaterAssetChoice.select(from: release, appName: "Jott")
+        TestSupport.expectEqual(choice.manifest.name, "Jott-1.2.3.update.json")
+        TestSupport.expectEqual(choice.updateZip.name, "Jott-1.2.3.update.zip")
+        TestSupport.expectEqual(choice.fullZip.name, "Jott-1.2.3.full.zip")
         TestSupport.expect((try? UpdaterAssetChoice.select(from: release, appName: "Other")) == nil, "names follow the app")
 
-        let noZip = try! UpdaterRelease.parse(releaseJSON(assets: [["name": "Jot-1.2.3.update.json", "size": 9]]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: noZip, appName: "Jot")) == nil, "zip required")
+        let noZip = try! UpdaterRelease.parse(releaseJSON(assets: [["name": "Jott-1.2.3.update.json", "size": 9]]))
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: noZip, appName: "Jott")) == nil, "zip required")
         let wrongVersion = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "Jot-1.2.2.update.json", "size": 9], ["name": "Jot-1.2.2.update.zip", "size": 9],
+            ["name": "Jott-1.2.2.update.json", "size": 9], ["name": "Jott-1.2.2.update.zip", "size": 9],
         ]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: wrongVersion, appName: "Jot")) == nil,
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: wrongVersion, appName: "Jott")) == nil,
                            "assets must carry the tag's version")
         let duplicate = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "Jot-1.2.3.update.json", "size": 9], ["name": "Jot-1.2.3.update.zip", "size": 9],
-            ["name": "Jot-1.2.3.update.zip", "size": 10],
+            ["name": "Jott-1.2.3.update.json", "size": 9], ["name": "Jott-1.2.3.update.zip", "size": 9],
+            ["name": "Jott-1.2.3.update.zip", "size": 10],
         ]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: duplicate, appName: "Jot")) == nil, "ambiguous assets")
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: duplicate, appName: "Jott")) == nil, "ambiguous assets")
         let hugeZip = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "Jot-1.2.3.update.json", "size": 9],
-            ["name": "Jot-1.2.3.update.zip", "size": UpdaterLimits.updateZipBytes + 1],
+            ["name": "Jott-1.2.3.update.json", "size": 9],
+            ["name": "Jott-1.2.3.update.zip", "size": UpdaterLimits.updateZipBytes + 1],
         ]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: hugeZip, appName: "Jot")) == nil, "zip over the limit")
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: hugeZip, appName: "Jott")) == nil, "zip over the limit")
         let noFull = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "Jot-1.2.3.update.json", "size": 9], ["name": "Jot-1.2.3.update.zip", "size": 9],
-            ["name": "Jot-1.2.3.dmg", "size": 9],
+            ["name": "Jott-1.2.3.update.json", "size": 9], ["name": "Jott-1.2.3.update.zip", "size": 9],
+            ["name": "Jott-1.2.3.dmg", "size": 9],
         ]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: noFull, appName: "Jot")) == nil,
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: noFull, appName: "Jott")) == nil,
                            "the full zip is required; the disk image never stands in for it")
         let hugeFull = try! UpdaterRelease.parse(releaseJSON(assets: [
-            ["name": "Jot-1.2.3.update.json", "size": 9], ["name": "Jot-1.2.3.update.zip", "size": 9],
-            ["name": "Jot-1.2.3.full.zip", "size": UpdaterLimits.fullZipBytes + 1],
+            ["name": "Jott-1.2.3.update.json", "size": 9], ["name": "Jott-1.2.3.update.zip", "size": 9],
+            ["name": "Jott-1.2.3.full.zip", "size": UpdaterLimits.fullZipBytes + 1],
         ]))
-        TestSupport.expect((try? UpdaterAssetChoice.select(from: hugeFull, appName: "Jot")) == nil, "full zip over the limit")
+        TestSupport.expect((try? UpdaterAssetChoice.select(from: hugeFull, appName: "Jott")) == nil, "full zip over the limit")
     }
 
     private static let hashA = String(repeating: "a", count: 64)
@@ -199,8 +199,8 @@ enum UpdaterTests {
     private static func manifestJSON(_ changes: [String: Any?] = [:]) -> Data {
         var root: [String: Any] = [
             "format": 1, "version": "1.2.3", "minimumSystemVersion": "26.0",
-            "updateZip": ["name": "Jot-1.2.3.update.zip", "sha256": hashA, "size": 15_000_000],
-            "fullZip": ["name": "Jot-1.2.3.full.zip", "sha256": hashB, "size": 800_000_000],
+            "updateZip": ["name": "Jott-1.2.3.update.zip", "sha256": hashA, "size": 15_000_000],
+            "fullZip": ["name": "Jott-1.2.3.full.zip", "sha256": hashB, "size": 800_000_000],
             "models": [["name": "ggml-large-v3-turbo-q8_0.bin", "sha256": hashA, "size": 874_188_075],
                        ["name": "ggml-silero-v5.1.2.bin", "sha256": hashB, "size": 885_098]],
         ]
@@ -212,16 +212,16 @@ enum UpdaterTests {
         let manifest = try! UpdaterManifest.parse(manifestJSON())
         TestSupport.expectEqual(manifest.version.text, "1.2.3")
         TestSupport.expectEqual(manifest.minimumSystemVersion.text, "26.0")
-        TestSupport.expectEqual(manifest.updateZip, UpdaterManifest.File(name: "Jot-1.2.3.update.zip", sha256: hashA, size: 15_000_000))
+        TestSupport.expectEqual(manifest.updateZip, UpdaterManifest.File(name: "Jott-1.2.3.update.zip", sha256: hashA, size: 15_000_000))
         TestSupport.expectEqual(manifest.fullZip.size, 800_000_000)
         TestSupport.expectEqual(manifest.models.map(\.name), ["ggml-large-v3-turbo-q8_0.bin", "ggml-silero-v5.1.2.bin"])
         // Encoding round-trips, and is stable.
         TestSupport.expectEqual(try! UpdaterManifest.parse(manifest.encoded()), manifest)
         TestSupport.expectEqual(manifest.encoded(), try! UpdaterManifest.parse(manifest.encoded()).encoded())
         // The names must be this app's and this version's.
-        TestSupport.expect((try? manifest.check(appName: "Jot", releaseVersion: v("1.2.3"))) != nil, "matching release")
-        TestSupport.expect((try? manifest.check(appName: "Jot", releaseVersion: v("1.2.4"))) == nil, "other version")
-        TestSupport.expect((try? manifest.check(appName: "Jot", releaseVersion: v("1.2.3.0"))) == nil, "spelled differently")
+        TestSupport.expect((try? manifest.check(appName: "Jott", releaseVersion: v("1.2.3"))) != nil, "matching release")
+        TestSupport.expect((try? manifest.check(appName: "Jott", releaseVersion: v("1.2.4"))) == nil, "other version")
+        TestSupport.expect((try? manifest.check(appName: "Jott", releaseVersion: v("1.2.3.0"))) == nil, "spelled differently")
         TestSupport.expect((try? manifest.check(appName: "Other", releaseVersion: v("1.2.3"))) == nil, "other app")
         // The full zip is required, and there is no disk image entry any more.
         TestSupport.expect((try? UpdaterManifest.parse(manifestJSON(["fullZip": nil]))) == nil, "full zip required")
@@ -235,13 +235,13 @@ enum UpdaterTests {
         refused(["version": "1.2.3-beta"], "bad version")
         refused(["version": nil], "no version")
         refused(["minimumSystemVersion": "macOS 26"], "bad minimum system")
-        refused(["updateZip": ["name": "../Jot.zip", "sha256": hashA, "size": 1]], "zip name with a path")
-        refused(["updateZip": ["name": "Jot-1.2.3.update.zip", "sha256": "ABC", "size": 1]], "bad hash")
-        refused(["updateZip": ["name": "Jot-1.2.3.update.zip", "sha256": hashA, "size": 0]], "empty zip")
-        refused(["updateZip": ["name": "Jot-1.2.3.update.zip", "sha256": hashA, "size": UpdaterLimits.updateZipBytes + 1]],
+        refused(["updateZip": ["name": "../Jott.zip", "sha256": hashA, "size": 1]], "zip name with a path")
+        refused(["updateZip": ["name": "Jott-1.2.3.update.zip", "sha256": "ABC", "size": 1]], "bad hash")
+        refused(["updateZip": ["name": "Jott-1.2.3.update.zip", "sha256": hashA, "size": 0]], "empty zip")
+        refused(["updateZip": ["name": "Jott-1.2.3.update.zip", "sha256": hashA, "size": UpdaterLimits.updateZipBytes + 1]],
                 "zip over the limit")
-        refused(["updateZip": ["name": "Jot-1.2.3.update.zip", "sha256": hashA, "size": "15"]], "size as a string")
-        refused(["fullZip": ["name": "Jot.full.zip", "sha256": hashA]], "full zip without a size")
+        refused(["updateZip": ["name": "Jott-1.2.3.update.zip", "sha256": hashA, "size": "15"]], "size as a string")
+        refused(["fullZip": ["name": "Jott.full.zip", "sha256": hashA]], "full zip without a size")
         refused(["models": []], "no models")
         refused(["models": [["name": "a.bin", "sha256": hashA, "size": 1], ["name": "a.bin", "sha256": hashB, "size": 2]]],
                 "the same model twice")
@@ -330,26 +330,26 @@ enum UpdaterTests {
     }
 
     private static func testZipListing() {
-        let good = ["Jot.app/", "Jot.app/Contents/", "Jot.app/Contents/Info.plist", "Jot.app/Contents/MacOS/Jot"]
-        TestSupport.expectEqual(UpdaterZipListing.problem(names: good, appFolder: "Jot.app"), nil)
-        TestSupport.expectEqual(UpdaterZipListing.problem(names: ["Jot.app/Contents/Info.plist"], appFolder: "Jot.app"),
-                                "The update zip does not contain Jot.app.")
-        for bad in [["Jot.app/", "/etc/passwd"], ["Jot.app/", "Jot.app/../../x"], ["Jot.app/", "../x"],
-                    ["Jot.app/", "Other.app/x"], ["Jot.app/", "__MACOSX/._Jot.app"], ["Jot.app/", "Jot.app//x"],
-                    ["Jot.app/", "Jot.app/./x"], ["Jot.app/", "Jot.app\\..\\x"], ["Jot.app/", "x"], []] {
-            TestSupport.expect(UpdaterZipListing.problem(names: bad, appFolder: "Jot.app") != nil, "\(bad) is refused")
+        let good = ["Jott.app/", "Jott.app/Contents/", "Jott.app/Contents/Info.plist", "Jott.app/Contents/MacOS/Jott"]
+        TestSupport.expectEqual(UpdaterZipListing.problem(names: good, appFolder: "Jott.app"), nil)
+        TestSupport.expectEqual(UpdaterZipListing.problem(names: ["Jott.app/Contents/Info.plist"], appFolder: "Jott.app"),
+                                "The update zip does not contain Jott.app.")
+        for bad in [["Jott.app/", "/etc/passwd"], ["Jott.app/", "Jott.app/../../x"], ["Jott.app/", "../x"],
+                    ["Jott.app/", "Other.app/x"], ["Jott.app/", "__MACOSX/._Jot.app"], ["Jott.app/", "Jott.app//x"],
+                    ["Jott.app/", "Jott.app/./x"], ["Jott.app/", "Jott.app\\..\\x"], ["Jott.app/", "x"], []] {
+            TestSupport.expect(UpdaterZipListing.problem(names: bad, appFolder: "Jott.app") != nil, "\(bad) is refused")
         }
-        TestSupport.expect(UpdaterZipListing.problem(names: ["Jot.app/"] + Array(repeating: "Jot.app/x", count: 20_000),
-                                                     appFolder: "Jot.app") != nil, "too many entries")
+        TestSupport.expect(UpdaterZipListing.problem(names: ["Jott.app/"] + Array(repeating: "Jott.app/x", count: 20_000),
+                                                     appFolder: "Jott.app") != nil, "too many entries")
         let listing = """
-            Archive:  Jot.zip
+            Archive:  Jott.zip
             Zip file size: 100 bytes, number of entries: 2
-            drwxr-xr-x  2.1 unx        0 bx stor 26-Dec-07 10:00 Jot.app/
-            -rwxr-xr-x  2.1 unx      100 bX defN 26-Dec-07 10:00 Jot.app/Contents/MacOS/Jot
+            drwxr-xr-x  2.1 unx        0 bx stor 26-Dec-07 10:00 Jott.app/
+            -rwxr-xr-x  2.1 unx      100 bX defN 26-Dec-07 10:00 Jott.app/Contents/MacOS/Jott
             2 files, 100 bytes uncompressed, 80 bytes compressed:  20.0%
             """
         TestSupport.expect(!UpdaterZipListing.containsSymbolicLink(longListing: listing), "no links")
-        TestSupport.expect(UpdaterZipListing.containsSymbolicLink(longListing: listing + "\nlrwxr-xr-x  2.1 unx 9 bx stor 26-Dec-07 10:00 Jot.app/x"),
+        TestSupport.expect(UpdaterZipListing.containsSymbolicLink(longListing: listing + "\nlrwxr-xr-x  2.1 unx 9 bx stor 26-Dec-07 10:00 Jott.app/x"),
                            "a link is found")
     }
 
@@ -383,14 +383,14 @@ enum UpdaterTests {
         TestSupport.expectEqual(map(file(.ready, version: "1.2.0", failed: "1.1.0")), .ready(version: "1.2.0"))
 
         // The sentences, word for word, and which ones have a button.
-        TestSupport.expectEqual(JotUpdateStatus.upToDate.message, "Jot is up to date.")
+        TestSupport.expectEqual(JotUpdateStatus.upToDate.message, "Jott is up to date.")
         TestSupport.expectEqual(JotUpdateStatus.ready(version: "1.1.0").message, "Version 1.1.0 is ready. Restart to update.")
         TestSupport.expectEqual(JotUpdateStatus.development.message, "Updates are off for development builds.")
         TestSupport.expectEqual(JotUpdateStatus.couldNotCheck.message, "Couldn\u{2019}t check for updates.")
         TestSupport.expectEqual(JotUpdateStatus.manualUpdate.message,
-                                "Jot can\u{2019}t update itself here. Download the new version from the releases page.")
+                                "Jott can\u{2019}t update itself here. Download the new version from the releases page.")
         TestSupport.expectEqual(JotUpdateStatus.rolledBack(failed: "1.1.0", current: "1.0.0").message,
-                                "Version 1.1.0 didn\u{2019}t start, so Jot stayed on 1.0.0.")
+                                "Version 1.1.0 didn\u{2019}t start, so Jott stayed on 1.0.0.")
         TestSupport.expectEqual(JotUpdateStatus.ready(version: "1.1.0").action, .restart)
         TestSupport.expectEqual(JotUpdateStatus.manualUpdate.action, .openReleasePage)
         TestSupport.expectEqual(JotUpdateStatus.upToDate.action, nil)

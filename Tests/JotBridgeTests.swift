@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pure halves of the Jot window adapters (Sources/JotBridge/JotBridgeCore.swift)
+/// The pure halves of the Jott window adapters (Sources/JotBridge/JotBridgeCore.swift)
 /// and the engine's stock-hallucination rule. Synthetic data only.
 enum JotBridgeTests {
     static func run() {
@@ -168,7 +168,7 @@ enum JotBridgeTests {
     // MARK: Dictionary
 
     private static func testVocabulary() {
-        TestSupport.expectEqual(JotVocabulary.words(in: "Brindlewick, Jot;\n  whisper.cpp \n,,"), ["Brindlewick", "Jot", "whisper.cpp"])
+        TestSupport.expectEqual(JotVocabulary.words(in: "Brindlewick, Jott;\n  whisper.cpp \n,,"), ["Brindlewick", "Jott", "whisper.cpp"])
         TestSupport.expectEqual(JotVocabulary.words(in: ""), [])
 
         var (vocabulary, result) = JotVocabulary.adding("  Zephyrine ", to: "")
@@ -289,7 +289,7 @@ enum JotBridgeTests {
     private static func testEngineStatus() {
         TestSupport.expectEqual(FlowPillEngineStatus(WhisperEngineState.loading), .loading)
         TestSupport.expectEqual(FlowPillEngineStatus(WhisperEngineState.ready), .ready)
-        TestSupport.expectEqual(FlowPillEngineStatus(WhisperEngineState.failed("Reinstall Jot.")), .failed("Reinstall Jot."))
+        TestSupport.expectEqual(FlowPillEngineStatus(WhisperEngineState.failed("Reinstall Jott.")), .failed("Reinstall Jott."))
     }
 
     private static func testCredits() {

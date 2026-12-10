@@ -85,9 +85,9 @@ enum ClipboardPlanTests {
         var board = Board()
         var plan = ClipboardPlan(snapshot: board.text, changeCount: board.count)
         board.write("one"); plan.didWrite("one", changeCount: board.count)
-        board.count += 3   // something bumped the count; the text is still Jot's
+        board.count += 3   // something bumped the count; the text is still Jott's
         TestSupport.expect(!plan.noteUserCopy(changeCount: board.count, currentText: board.text) { board.text },
-                           "Jot's own text is not a user copy")
+                           "Jott's own text is not a user copy")
         TestSupport.expectEqual(value(plan), "snapshot:user's own")
     }
 

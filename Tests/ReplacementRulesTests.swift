@@ -27,13 +27,13 @@ enum ReplacementRulesTests {
     }
 
     private static func wholeWordsIgnoringCase() {
-        let list = [r("blue harbor", "BlueHarbor-9"), r("jot", "Jot")]
+        let list = [r("blue harbor", "BlueHarbor-9"), r("jot", "Jott")]
         TestSupport.expectEqual(apply(list, "I tried Blue Harbor today."), "I tried BlueHarbor-9 today.")
         TestSupport.expectEqual(apply(list, "BLUE HARBOR is fine"), "BlueHarbor-9 is fine")
         // Only whole words: "jotting" and "Blueharbor" are left alone.
         TestSupport.expectEqual(apply(list, "I was jotting notes"), "I was jotting notes")
         TestSupport.expectEqual(apply(list, "Blueharbor is one word"), "Blueharbor is one word")
-        TestSupport.expectEqual(apply(list, "jot it down"), "Jot it down")
+        TestSupport.expectEqual(apply(list, "jot it down"), "Jott it down")
         // Nothing to do: the text comes back as it was, no protected ranges.
         let untouched = ReplacementRules.apply(list, to: "Nothing here.")
         TestSupport.expectEqual(untouched.text, "Nothing here.")
@@ -64,7 +64,7 @@ enum ReplacementRulesTests {
         let list = [r("a", "b c"), r("b", "x"), r("c", "a")]
         TestSupport.expectEqual(apply(list, "a b c"), "b c x a")
         // A written that contains its own heard is inserted once.
-        TestSupport.expectEqual(apply([r("jot", "Jot jot")], "jot"), "Jot jot")
+        TestSupport.expectEqual(apply([r("jot", "Jott jot")], "jot"), "Jott jot")
     }
 
     private static func possessiveAndTrailingPunctuation() {
@@ -83,11 +83,11 @@ enum ReplacementRulesTests {
     }
 
     private static func protectedRanges() {
-        let out = ReplacementRules.apply([r("blue harbor", "BlueHarbor-9"), r("jot", "Jot")],
-                                         to: "Jot and Blue Harbor.")
-        TestSupport.expectEqual(out.text, "Jot and BlueHarbor-9.")
+        let out = ReplacementRules.apply([r("blue harbor", "BlueHarbor-9"), r("jot", "Jott")],
+                                         to: "jot and Blue Harbor.")
+        TestSupport.expectEqual(out.text, "Jott and BlueHarbor-9.")
         let chars = Array(out.text)
-        TestSupport.expectEqual(out.protected.map { String(chars[$0]) }, ["Jot", "BlueHarbor-9"])
+        TestSupport.expectEqual(out.protected.map { String(chars[$0]) }, ["Jott", "BlueHarbor-9"])
     }
 
     /// The style step may not touch a written: not its capitals, its final
@@ -153,7 +153,7 @@ enum ReplacementRulesTests {
 
     private static func vocabularyHints() {
         // Replacements never reach Whisper's prompt: hinting the written text
-        // changes what Jot hears, and the "when Jot hears X" rule stops matching.
+        // changes what Jott hears, and the "when Jott hears X" rule stops matching.
         let list = [r("blue harbor", "BlueHarbor-9"), r("ana", "Anaïs")]
         TestSupport.expectEqual(ReplacementRules.promptVocabulary(dictionary: "Kubernetes,\nFigma", replacements: list),
                                 "Kubernetes,\nFigma")

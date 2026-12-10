@@ -152,13 +152,13 @@ struct JotSidebar: View {
                 .lineLimit(1)
         }
         .padding(.leading, JotSidebarRow<String>.inset)
-        .help("Jot transcribes on this Mac. Nothing you say is sent anywhere.")
+        .help("Jott transcribes on this Mac. Nothing you say is sent anywhere.")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("On this Mac only. Nothing you say leaves this Mac.")
     }
 }
 
-/// Light, Dark or System for Jot's windows, from one toolbar button at the
+/// Light, Dark or System for Jott's windows, from one toolbar button at the
 /// top right. The icon shows the current setting; the menu checks it.
 /// The same `windowAppearance` setting the windows follow.
 struct JotAppearanceMenu: View {

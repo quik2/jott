@@ -7,13 +7,13 @@ import Foundation
 /// and RuleCleanup under several prompts and prints:
 ///
 /// - names: how often each Dictionary term comes out spelled exactly as
-///   written, with no Dictionary, with the prompt as Jot built it before
+///   written, with no Dictionary, with the prompt as Jott built it before
 ///   0.3.1 (`legacyPrompt`), and with `WhisperSettings.initialPrompt` today;
 ///   each with a one-term Dictionary (just that term) and with all 19 terms;
 /// - ordinary sentences: word error rate, and Dictionary spellings that
 ///   appear where the sentence used the common word ("cut me some slack");
 /// - punctuation: marks and sentence ends per 100 words in Whisper's raw
-///   text on long, fast monologues, with a Dictionary of "Jot" and of ten words;
+///   text on long, fast monologues, with a Dictionary of "Jott" and of ten words;
 /// - speed: median and worst Whisper time per clip.
 ///
 /// Synthetic voices, not anyone's real speech: some names are said oddly
@@ -31,12 +31,12 @@ struct VocabularyBenchMain {
     struct Config {
         let name: String
         let prompt: (Clip) -> String?
-        /// The prompt as Jot passed it before 0.3.1: tokenized by whisper.cpp.
+        /// The prompt as Jott passed it before 0.3.1: tokenized by whisper.cpp.
         var legacy = false
     }
 
     static let terms = [
-        "Jot", "Slack", "Figma", "Notion", "Linear", "Vercel", "Supabase", "Anthropic", "Kubernetes", "Postgres",
+        "Jott", "Slack", "Figma", "Notion", "Linear", "Vercel", "Supabase", "Anthropic", "Kubernetes", "Postgres",
         "Tailscale", "Raycast", "Stripe", "Brindlewick", "Quellix", "Nuvora", "Anaïs", "Siobhan", "Mbappé",
     ]
     /// What `say` is given where the written form would be mispronounced.
@@ -54,7 +54,7 @@ struct VocabularyBenchMain {
     static let jotOnly: Set<String> = ["using", "didnt", "open"]
 
     /// Ordinary sentences; several use a Dictionary term's common word or a
-    /// sound-alike of "Jot" (jaw, shot, got, the verb "jot").
+    /// sound-alike of "Jott" (jaw, shot, got, the verb "jot").
     static let control = [
         "I dropped my jaw when I saw the price.", "Take a shot at the first question and see how it goes.",
         "I got the tickets for the game on Saturday.", "Let me jot that down before I forget it.",
@@ -99,8 +99,8 @@ struct VocabularyBenchMain {
         "Okay, so the trip. We fly out on Friday morning, early, around seven. Pack light, because we only have carry on bags. The hotel is near the old town, about twenty minutes from the airport by train. On Saturday I would like to walk around the market in the morning and visit the museum after lunch. Sunday is free, so we can sleep in, maybe rent bikes, and have a long dinner. We come back on Monday night. Do not forget your charger this time, and bring a jacket, since it gets cold in the evenings. I already booked the restaurant for Saturday.",
     ]
 
-    /// The prompt text exactly as Jot built it before 0.3.1: the terms joined
-    /// by ", ", no full stop ("Jot" alone for a one-word Dictionary).
+    /// The prompt text exactly as Jott built it before 0.3.1: the terms joined
+    /// by ", ", no full stop ("Jott" alone for a one-word Dictionary).
     static func legacyPrompt(_ terms: [String]) -> String? {
         terms.isEmpty ? nil : terms.joined(separator: ", ")
     }
@@ -145,9 +145,9 @@ struct VocabularyBenchMain {
         ]
         let monologueConfigs = [
             Config(name: "no Dictionary", prompt: { _ in nil }),
-            Config(name: "before, \"Jot\"", prompt: { legacyPrompt(monologueOnly(["Jot"])($0)) }, legacy: true),
+            Config(name: "before, \"Jott\"", prompt: { legacyPrompt(monologueOnly(["Jott"])($0)) }, legacy: true),
             Config(name: "before, 10 terms", prompt: { legacyPrompt(monologueOnly(ten)($0)) }, legacy: true),
-            Config(name: "after, \"Jot\"", prompt: { after(monologueOnly(["Jot"])($0)) }),
+            Config(name: "after, \"Jott\"", prompt: { after(monologueOnly(["Jott"])($0)) }),
             Config(name: "after, 10 terms", prompt: { after(monologueOnly(ten)($0)) }),
         ]
 
@@ -263,7 +263,7 @@ struct VocabularyBenchMain {
         for voice in voices {
             for rate in rates {
                 for (t, term) in terms.enumerated() {
-                    for key in templates.keys.sorted() where term == "Jot" || !jotOnly.contains(key) {
+                    for key in templates.keys.sorted() where term == "Jott" || !jotOnly.contains(key) {
                         let template = templates[key]!
                         add("name\(t)_\(key)", .name(term), voice: voice, rate: rate,
                             said: String(format: template, spoken[term] ?? term), expected: String(format: template, term))

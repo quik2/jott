@@ -1,13 +1,13 @@
-# Jot: display name and bundle ID. Change BUNDLE_ID here
+# Jott: display name and bundle ID. Change BUNDLE_ID here
 # (one line) or pass BUNDLE_ID=com.example.jot on the command line. The
 # Application Support folder and settings follow these values, so a build with
 # another bundle ID never shares storage with an installed copy.
 #
 #   make setup   fetch whisper.cpp and the models (once, needs the network)
-#   make         build build/Jot.app (builds whisper.cpp the first time)
+#   make         build build/Jott.app (builds whisper.cpp the first time)
 #   make check   type-check, run the tests, validate plists and scripts
 #   make run     build and open the app
-APP_NAME ?= Jot
+APP_NAME ?= Jott
 BUNDLE_ID ?= app.jot.Jot
 BUILD_DIR = build
 APP_BUNDLE = $(BUILD_DIR)/$(APP_NAME).app
@@ -43,6 +43,7 @@ FONT_FILES = $(shell find Resources/Fonts -type f \( -name '*.ttf' -o -name '*.t
 TEST_RUNNER = $(BUILD_DIR)/JotTests
 TEST_PRODUCTION_SOURCES = \
 	Sources/Accent/JotAccent.swift \
+	Sources/AppDataMigration.swift \
 	Sources/AppName.swift \
 	Sources/AutomaticMicrophone.swift \
 	Sources/Cleanup/AppKindTable.swift \
@@ -271,7 +272,7 @@ $(APP_EXECUTABLE_TARGET): $(SOURCES) $(FONT_FILES) $(JOTUI_ART) $(MENUBAR_IMAGES
 	@plutil -replace NSMicrophoneUsageDescription -string "$(APP_NAME) uses the microphone to turn what you say into text, on this Mac." "$(CONTENTS)/Info.plist"
 	@plutil -replace NSAccessibilityUsageDescription -string "$(APP_NAME) uses Accessibility to notice your dictation key, to type your words where your cursor is, and to read the text around your cursor so names come out right." "$(CONTENTS)/Info.plist"
 	@$(UPDATER_EMBED)
-	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements Jot.entitlements "$(APP_BUNDLE)"
+	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements Jott.entitlements "$(APP_BUNDLE)"
 	@echo "Built $(APP_BUNDLE)"
 
 check: typecheck typecheck-acceptance test validate verify-engines
@@ -319,7 +320,7 @@ test:
 	@$(TEST_RUNNER)
 
 validate:
-	plutil -lint Info.plist Jot.entitlements
+	plutil -lint Info.plist Jott.entitlements
 	@set -e; for script in $(SHELL_SCRIPTS); do bash -n "$$script"; done
 
 clean:
@@ -333,7 +334,7 @@ run: all
 PILL_SOURCES = $(shell find Sources/FlowPill Sources/Accent -name '*.swift' -type f | LC_ALL=C sort)
 PILL_SNAPSHOT_TOOL = $(BUILD_DIR)/PillSnapshots
 PILL_SNAPSHOT_DIR = $(BUILD_DIR)/pill-snapshots
-PILL_PREVIEW_NAME = Jot Pill Preview
+PILL_PREVIEW_NAME = Jott Pill Preview
 PILL_PREVIEW_APP = $(BUILD_DIR)/$(PILL_PREVIEW_NAME).app
 PILL_PREVIEW_SOURCES = $(PILL_SOURCES) \
 	Sources/RecordingOverlay.swift \
@@ -390,7 +391,7 @@ pill-preview: pill-preview-build
 
 # --- Transcription test tool --------------------------------------------------
 # Runs the app's LocalWhisperEngine + RuleCleanup on audio files, no GUI:
-#   make transcribe-test FILE=/path/to/recording.wav [VOCABULARY="Jot, Zephyrine"]
+#   make transcribe-test FILE=/path/to/recording.wav [VOCABULARY="Jott, Zephyrine"]
 # FILE may list several paths (without spaces). Prints timings and text to
 # the terminal only.
 TRANSCRIBE_TEST_TOOL = $(BUILD_DIR)/TranscribeTest
@@ -437,7 +438,7 @@ vocabulary-bench: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP) $(MODEL_FILES)
 		--fixtures "$(BUILD_DIR)/vocabulary-bench" $(if $(QUICK),--quick)
 
 # --- Polish evaluation (Tools/PolishEval, see docs/DESIGN.md "Polish") --------
-# Runs Jot's own Polish code (rules, the context, the model in-process and
+# Runs Jott's own Polish code (rules, the context, the model in-process and
 # the guard) over a JSONL file of {"raw", "target", "app", "screen", "past"} lines and prints
 # the scores the design was measured with. The repository holds no
 # dictations: INPUT is a path you give.
@@ -496,7 +497,7 @@ site-check:
 	@$(MAKE) --no-print-directory polish-eval INPUT=Tools/PolishEval/site-demos.jsonl ARGS="--show $(ARGS)"
 
 # --- Acceptance harness (Tools/Acceptance, see docs/DESIGN.md) ---------------
-# `make acceptance-app` builds build/acceptance/Jot.app: the real app with
+# `make acceptance-app` builds build/acceptance/Jott.app: the real app with
 # -D JOT_ACCEPTANCE (event log, audio substitution, command channel; see
 # Sources/Acceptance/JotAcceptance.swift), same bundle ID, signed with the
 # first "Apple Development" identity in the keychain. It inherits the
@@ -506,7 +507,7 @@ site-check:
 # run stops with "no Accessibility permission".
 # `make acceptance` builds that and the runner, then drives the app with
 # synthetic key presses and clicks into the runner's own window. It quits any
-# running Jot first, sets the app's data and settings aside, mutes the sound
+# running Jott first, sets the app's data and settings aside, mutes the sound
 # output, and puts all of it back when it ends.
 ACCEPTANCE_BUILD_DIR = $(BUILD_DIR)/acceptance
 ACCEPTANCE_APP = $(ACCEPTANCE_BUILD_DIR)/$(APP_NAME).app
@@ -543,7 +544,7 @@ acceptance-runner:
 	@rm -f "$(ACCEPTANCE_RUNNER_APP)/Contents/Info.plist"
 	@/usr/libexec/PlistBuddy \
 		-c "Add :CFBundleIdentifier string $(BUNDLE_ID).acceptance-target" \
-		-c "Add :CFBundleName string Jot Acceptance" \
+		-c "Add :CFBundleName string Jott Acceptance" \
 		-c "Add :CFBundleExecutable string JotAcceptanceRunner" \
 		-c "Add :CFBundlePackageType string APPL" \
 		-c "Add :LSMinimumSystemVersion string $(MACOS_MIN)" \
@@ -555,7 +556,7 @@ acceptance-runner:
 	@cp "$(ACCEPTANCE_RUNNER)" "$(ACCEPTANCE_OTHER_APP)/Contents/MacOS/JotAcceptanceRunner"
 	@/usr/libexec/PlistBuddy \
 		-c "Add :CFBundleIdentifier string $(BUNDLE_ID).acceptance-other" \
-		-c "Add :CFBundleName string Jot Acceptance Other" \
+		-c "Add :CFBundleName string Jott Acceptance Other" \
 		-c "Add :CFBundleExecutable string JotAcceptanceRunner" \
 		-c "Add :CFBundlePackageType string APPL" \
 		-c "Add :LSMinimumSystemVersion string $(MACOS_MIN)" \
@@ -564,7 +565,7 @@ acceptance-runner:
 
 # The acceptance app is unregistered and deleted at the end of every run
 # (the runner does it; this line covers a runner that died), so Launch
-# Services never opens it when something asks for Jot.
+# Services never opens it when something asks for Jott.
 acceptance: acceptance-app acceptance-runner
 	@status=0; JOT_ACCEPTANCE_QUIT_APPS="$(ACCEPTANCE_QUIT_APPS)" "$(ACCEPTANCE_RUNNER)" --app "$(ACCEPTANCE_APP)" --source "$(CURDIR)" $(if $(ONLY),--only "$(ONLY)") || status=$$?; \
 		/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$(ACCEPTANCE_APP)" 2>/dev/null; \

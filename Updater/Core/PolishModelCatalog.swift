@@ -24,7 +24,7 @@ struct PolishModel: Equatable {
     let publisher: String
     let licence: String
     /// Physical memory the model needs to run well, or nil when any Mac that
-    /// runs Jot has enough.
+    /// runs Jott has enough.
     let requiredMemoryGB: Int?
     let files: [PolishModelFile]
 

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Regenerates every Jot brand asset from generator/JotArt.swift.
-#   ./build.sh            -> out/ (icon, icns, Jot.icon, menu bar, site icons, DMG) + review sheets
+# Regenerates every Jott brand asset from generator/JotArt.swift.
+#   ./build.sh            -> out/ (icon, icns, Jott.icon, menu bar, site icons, DMG) + review sheets
 #   ./build.sh icon       -> the app icon only
 #   ./build.sh dmg        -> out/dmg-background{,@2x}.png only (+ preview sheet)
 # out/ is committed and used by the app build. The comparison sheets in
@@ -32,6 +32,6 @@ fi
 
 # Icon Composer bundle (macOS 26): the stroke and the dot as two SVG layers
 # over a cream fill, with a dark appearance; the generator writes all of
-# out/Jot.icon. Verify with:
-#   xcrun actool out/Jot.icon --compile <tmpdir> --platform macosx --minimum-deployment-target 26.0 \
-#     --app-icon Jot --output-partial-info-plist <tmpdir>/p.plist
+# out/Jott.icon. Verify with:
+#   xcrun actool out/Jott.icon --compile <tmpdir> --platform macosx --minimum-deployment-target 26.0 \
+#     --app-icon Jott --output-partial-info-plist <tmpdir>/p.plist

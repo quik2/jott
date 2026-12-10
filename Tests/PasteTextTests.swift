@@ -72,7 +72,7 @@ enum PasteTextTests {
         TestSupport.expectEqual(join("iPhone it is.", before: "so "), "iPhone it is. ")
         TestSupport.expectEqual(join("B2B deals.", before: "more "), "B2B deals. ")
         // Kept: Dictionary words and names on screen, possessive too.
-        TestSupport.expectEqual(join("Jot does it.", before: "and ", keeps: ["Jot"]), "Jot does it. ")
+        TestSupport.expectEqual(join("Jott does it.", before: "and ", keeps: ["Jott"]), "Jott does it. ")
         TestSupport.expectEqual(join("Maya's draft.", before: "see ", keeps: ["Maya"]), "Maya's draft. ")
         TestSupport.expectEqual(join("Maya's draft.", before: "see "), "maya's draft. ")
         // Only the first word changes.

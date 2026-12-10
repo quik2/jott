@@ -178,7 +178,7 @@ enum JotMockData {
         }
     }
 
-    static let words: [String] = ["Ingrid", "Jot", "Kubernetes", "Priya Raman", "SwiftUI", "Okonkwo",
+    static let words: [String] = ["Ingrid", "Jott", "Kubernetes", "Priya Raman", "SwiftUI", "Okonkwo",
                                   "Fernwick", "Figma", "Postgres", "Anaïs", "TestFlight", "Mbappé",
                                   "Linear", "Tailscale"]
 
@@ -192,5 +192,5 @@ enum JotMockData {
         MicrophoneDevice(id: "shure", name: "Shure MV7+"),
     ]
 
-    static let tryItSentence = "Testing, testing. This is my first dictation with Jot, and it already feels faster than typing."
+    static let tryItSentence = "Testing, testing. This is my first dictation with Jott, and it already feels faster than typing."
 }

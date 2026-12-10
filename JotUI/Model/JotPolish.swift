@@ -42,7 +42,7 @@ enum JotPolishStatus: Equatable {
         case .notEnoughSpace(let needed): return "There isn\u{2019}t enough free space. The model needs \(needed) free."
         case .failed: return "Couldn\u{2019}t download the model."
         case .needsMoreMemory: return "Max needs a Mac with 32 GB of memory."
-        case .couldNotStart: return "Polish couldn\u{2019}t start the model. Jot types the text as before."
+        case .couldNotStart: return "Polish couldn\u{2019}t start the model. Jott types the text as before."
         }
     }
 

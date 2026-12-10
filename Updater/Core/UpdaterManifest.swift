@@ -7,8 +7,8 @@ import Foundation
 ///   "format": 1,
 ///   "version": "1.2.3",
 ///   "minimumSystemVersion": "26.0",
-///   "updateZip": { "name": "Jot-1.2.3.update.zip", "sha256": "…", "size": 15000000 },
-///   "fullZip": { "name": "Jot-1.2.3.full.zip", "sha256": "…", "size": 800000000 },
+///   "updateZip": { "name": "Jott-1.2.3.update.zip", "sha256": "…", "size": 15000000 },
+///   "fullZip": { "name": "Jott-1.2.3.full.zip", "sha256": "…", "size": 800000000 },
 ///   "models": [ { "name": "ggml-large-v3-turbo-q8_0.bin", "sha256": "…", "size": 874188075 } ]
 /// }
 /// ```

@@ -80,7 +80,7 @@ enum HistoryKeep: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The Appearance button in the main window's toolbar: Jot's own windows (main window, setup and their
+/// The Appearance button in the main window's toolbar: Jott's own windows (main window, setup and their
 /// sheets) follow the system or stay light or dark. The floating pill is
 /// always dark glass, whatever this or the system says. Raw values are what
 /// UserDefaults `window_appearance` stores.
@@ -179,7 +179,7 @@ enum DictionaryAddResult: Equatable, Sendable {
     case empty
 }
 
-/// "When Jot hears `heard`, write `written`." Stored as JSON in UserDefaults
+/// "When Jott hears `heard`, write `written`." Stored as JSON in UserDefaults
 /// (`ReplacementStore`); applied by `ReplacementRules.apply`.
 struct DictionaryReplacement: Identifiable, Hashable, Codable, Sendable {
     var id: UUID = UUID()

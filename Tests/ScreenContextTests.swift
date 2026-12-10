@@ -143,9 +143,9 @@ enum ScreenContextTests {
             TestSupport.expect(!ScreenContextPolicy.allows(bundleIdentifier: denied, ownBundleIdentifier: own),
                                "\(denied) is never read")
         }
-        TestSupport.expect(!ScreenContextPolicy.allows(bundleIdentifier: own, ownBundleIdentifier: own), "never Jot")
+        TestSupport.expect(!ScreenContextPolicy.allows(bundleIdentifier: own, ownBundleIdentifier: own), "never Jott")
         TestSupport.expect(!ScreenContextPolicy.allows(bundleIdentifier: own + ".acceptance-target", ownBundleIdentifier: own),
-                           "never Jot's own helper windows")
+                           "never Jott's own helper windows")
         TestSupport.expect(!ScreenContextPolicy.allows(bundleIdentifier: nil, ownBundleIdentifier: own), "no identifier, no read")
         TestSupport.expect(ScreenContextPolicy.isSecure(role: "AXSecureTextField", subrole: nil), "secure role")
         TestSupport.expect(ScreenContextPolicy.isSecure(role: "AXTextField", subrole: "AXSecureTextField"), "secure subrole")
@@ -201,17 +201,17 @@ enum ScreenContextTests {
     }
 
     private static func whisperVocabulary() {
-        TestSupport.expectEqual(ScreenContextTerms.whisperVocabulary(dictionary: "Jot, Quellix", screenTerms: []), "Jot, Quellix")
-        let merged = ScreenContextTerms.whisperVocabulary(dictionary: "Jot, Quellix", screenTerms: ["Maya Chen", "Orbitly"])
-        TestSupport.expectEqual(WhisperSettings.vocabularyTerms(fromVocabulary: merged), ["Jot", "Quellix", "Maya Chen", "Orbitly"])
+        TestSupport.expectEqual(ScreenContextTerms.whisperVocabulary(dictionary: "Jott, Quellix", screenTerms: []), "Jott, Quellix")
+        let merged = ScreenContextTerms.whisperVocabulary(dictionary: "Jott, Quellix", screenTerms: ["Maya Chen", "Orbitly"])
+        TestSupport.expectEqual(WhisperSettings.vocabularyTerms(fromVocabulary: merged), ["Jott", "Quellix", "Maya Chen", "Orbitly"])
         TestSupport.expectEqual(WhisperSettings.initialPrompt(fromVocabulary: merged),
-                                "I talked about Jot, Quellix, Maya Chen and Orbitly.")
+                                "I talked about Jott, Quellix, Maya Chen and Orbitly.")
         TestSupport.expectEqual(ScreenContextTerms.whisperVocabulary(dictionary: "", screenTerms: ["Orbitly"]), "Orbitly")
         // At most ten from the screen, and the Dictionary always first: a
         // full Dictionary leaves no room rather than losing its own words.
         let many = (1...30).map { "Name\($0)X" }
         let terms = WhisperSettings.vocabularyTerms(fromVocabulary:
-            ScreenContextTerms.whisperVocabulary(dictionary: "Jot", screenTerms: many))
+            ScreenContextTerms.whisperVocabulary(dictionary: "Jott", screenTerms: many))
         TestSupport.expectEqual(terms.count, 1 + ScreenContextTerms.maxWhisperTerms)
         let fullDictionary = (1...WhisperSettings.maxVocabularyTerms).map { "Word\($0)" }.joined(separator: "\n")
         let kept = WhisperSettings.vocabularyTerms(fromVocabulary:
@@ -222,12 +222,12 @@ enum ScreenContextTests {
     /// History's "From screen" line: only the screen's terms that reached
     /// the prompt, never the Dictionary's, never past the prompt's limits.
     private static func promptedScreenTerms() {
-        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jot", screenTerms: []), [])
-        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jot, Quellix",
+        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jott", screenTerms: []), [])
+        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jott, Quellix",
                                                                        screenTerms: ["Maya Chen", "Orbitly"]),
                                 ["Maya Chen", "Orbitly"])
         let many = (1...30).map { "Name\($0)X" }
-        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jot", screenTerms: many).count,
+        TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: "Jott", screenTerms: many).count,
                                 ScreenContextTerms.maxWhisperTerms)
         let fullDictionary = (1...WhisperSettings.maxVocabularyTerms).map { "Word\($0)" }.joined(separator: "\n")
         TestSupport.expectEqual(ScreenContextTerms.promptedScreenTerms(dictionary: fullDictionary,

@@ -24,7 +24,7 @@ struct CursorEdges: Equatable, Sendable {
 /// middle of a sentence, and no space jammed in front of punctuation.
 enum PasteJoin {
     /// The field could not be read (many terminals, apps without
-    /// Accessibility text): what Jot has always typed, a space after a
+    /// Accessibility text): what Jott has always typed, a space after a
     /// sentence ending in ".", "!" or "?" so the next dictation does not run
     /// into it.
     static func unread(_ text: String) -> String {
@@ -232,7 +232,7 @@ enum TerminalPaste {
 }
 
 /// "Get my words back": after ⌘Z takes back a polished paste, "Paste last
-/// dictation" types the rule-cleaned text (what Jot types with Polish off)
+/// dictation" types the rule-cleaned text (what Jott types with Polish off)
 /// instead. Times are seconds on one clock (the app uses system uptime).
 struct UndoRecovery: Equatable {
     /// How long after the paste ⌘Z counts, and how long after ⌘Z the
@@ -279,7 +279,7 @@ struct PreparedPaste: Equatable {
     let html: String?
 
     /// `edges` nil: the field was not read (or could not be), and the text is
-    /// joined as Jot always did. A terminal gets one line and is never read.
+    /// joined as Jott always did. A terminal gets one line and is never read.
     static func prepare(_ text: String, bundleIdentifier: String?, edges: CursorEdges?,
                         keepsCapital: (String) -> Bool) -> PreparedPaste {
         if AppKindTable.isTerminal(bundleIdentifier) {

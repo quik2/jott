@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 // The Full Disk Access helper for "Your texting style": a small floating
-// panel shown next to System Settings with Jot's own icon to drag into the
+// panel shown next to System Settings with Jott's own icon to drag into the
 // Full Disk Access list. macOS never adds an app to that list by itself, and
-// dragging the app in replaces "+", a file picker and finding Jot in it.
+// dragging the app in replaces "+", a file picker and finding Jott in it.
 //
-// It only ever offers Jot's own bundle URL. It does not look at System
+// It only ever offers Jott's own bundle URL. It does not look at System
 // Settings or any other app's windows, so it cannot know where System
-// Settings is; it sits at the bottom centre of the screen Jot is on, and
+// Settings is; it sits at the bottom centre of the screen Jott is on, and
 // the user can move it.
 
 /// The panel. One for the app; `show` reuses it.
@@ -23,7 +23,7 @@ final class JotAccessHelperPanel {
     /// For the preview's captures.
     var window: NSWindow? { panel }
 
-    /// Shows the panel above other apps' windows without making Jot active.
+    /// Shows the panel above other apps' windows without making Jott active.
     /// `onClose` runs when the user closes it, not when `close()` is called.
     func show(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -57,7 +57,7 @@ final class JotAccessHelperPanel {
     private func make() -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: JotMetric.accessHelperWidth, height: 100),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Jot"
+        panel.title = "Jott"
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
@@ -75,7 +75,7 @@ final class JotAccessHelperPanel {
         return panel
     }
 
-    /// Bottom centre of the screen Jot is on, clear of the Dock. System
+    /// Bottom centre of the screen Jott is on, clear of the Dock. System
     /// Settings opens above that on most screens.
     private func place(_ panel: NSPanel) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
@@ -86,7 +86,7 @@ final class JotAccessHelperPanel {
     }
 }
 
-/// The panel's content: Jot's icon to drag, one instruction, a close button.
+/// The panel's content: Jott's icon to drag, one instruction, a close button.
 struct JotAccessHelperView: View {
     let onClose: () -> Void
 
@@ -100,12 +100,12 @@ struct JotAccessHelperView: View {
                 .scaleEffect(hovered && !reduceMotion ? 1.05 : 1)
                 .animation(JotMotion.hover, value: hovered)
                 .onHover { hovered = $0 }
-                .help("Drag Jot into the Full Disk Access list")
+                .help("Drag Jott into the Full Disk Access list")
             VStack(alignment: .leading, spacing: 4) {
-                Text("Drag Jot into the list")
+                Text("Drag Jott into the list")
                     .font(JotFont.make(.body, .semibold))
                     .foregroundStyle(JotColor.primary)
-                Text("Then switch it on. Jot takes it from there.")
+                Text("Then switch it on. Jott takes it from there.")
                     .font(JotFont.make(.secondary))
                     .foregroundStyle(JotColor.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -122,11 +122,11 @@ struct JotAccessHelperView: View {
         }
         .jotGlass(lifted: true)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Add Jot to Full Disk Access")
+        .accessibilityLabel("Add Jott to Full Disk Access")
     }
 }
 
-/// Jot's app icon as a drag source: it puts Jot's own bundle URL on the
+/// Jott's app icon as a drag source: it puts Jott's own bundle URL on the
 /// drag pasteboard as a file URL, exactly what dragging the app from the
 /// Finder does, so the Full Disk Access list accepts it.
 struct JotDraggableApp: NSViewRepresentable {
@@ -147,7 +147,7 @@ final class JotAppDragView: NSView, NSDraggingSource {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Jot. Drag it into the Full Disk Access list.")
+        setAccessibilityLabel("Jott. Drag it into the Full Disk Access list.")
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -170,7 +170,7 @@ final class JotAppDragView: NSView, NSDraggingSource {
     }
 
     /// Copy or link only: never move, so a drop on a Finder window can't move
-    /// Jot out of Applications.
+    /// Jott out of Applications.
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .outsideApplication ? [.copy, .link] : []
     }

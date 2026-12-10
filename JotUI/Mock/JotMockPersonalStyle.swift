@@ -27,7 +27,7 @@ final class MockPersonalStyle: JotPersonalStyleServicing {
         case "learned-examples":
             JotPersonalStyleHooks.opensExamples = true
             return MockPersonalStyle(.learned(sample), saved: sample)
-        case "failed": return MockPersonalStyle(.failed("Jot found only 12 sent messages. It needs at least 50 to learn your style."))
+        case "failed": return MockPersonalStyle(.failed("Jott found only 12 sent messages. It needs at least 50 to learn your style."))
         default: return MockPersonalStyle(.notLearned)
         }
     }

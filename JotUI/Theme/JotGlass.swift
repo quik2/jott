@@ -30,7 +30,7 @@ struct JotBackdrop: View {
 
 extension EnvironmentValues {
     /// QA hook: a view drawn *inside* the window under the backdrop, standing in
-    /// for "whatever app is behind Jot" so screenshots can test contrast.
+    /// for "whatever app is behind Jott" so screenshots can test contrast.
     @Entry var jotBackdropUnderlay: AnyView? = nil
 }
 

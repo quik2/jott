@@ -11,7 +11,7 @@ enum Report {
     /// The table on stdout, and the same as JSON.
     static func print(_ results: [Result], to jsonURL: URL) {
         let width = max(12, results.map(\.name.count).max() ?? 12)
-        var lines = ["", "Jot acceptance run, \(ISO8601DateFormatter().string(from: Date()))", ""]
+        var lines = ["", "Jott acceptance run, \(ISO8601DateFormatter().string(from: Date()))", ""]
         lines.append("  " + "scenario".padding(toLength: width, withPad: " ", startingAt: 0) + "  result  time")
         for r in results {
             let time = String(format: "%5.1f s", r.seconds)

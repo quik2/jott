@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fetches what Jot needs to build and is too large or not ours to keep in git:
+# Fetches what Jott needs to build and is too large or not ours to keep in git:
 #   vendor/whisper.cpp   the speech engine source, pinned to one commit
 #   vendor/llama.cpp     the engine for the optional Polish step, pinned to one
 #                        commit; its ggml is the one ggml both engines use
@@ -119,4 +119,4 @@ fetch_model() {
 fetch_model "$VAD_MODEL" "$VAD_MODEL_URL" "$VAD_MODEL_SHA256" "$VAD_MODEL_SIZE"
 fetch_model "$WHISPER_MODEL" "$WHISPER_MODEL_URL" "$WHISPER_MODEL_SHA256" "$WHISPER_MODEL_SIZE"
 
-say "Setup done. Run make to build build/Jot.app."
+say "Setup done. Run make to build build/Jott.app."

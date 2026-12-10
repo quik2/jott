@@ -1,8 +1,8 @@
 import Foundation
 
-/// "What they wrote here before": the few texts Jot typed into the same app
+/// "What they wrote here before": the few texts Jott typed into the same app
 /// that are most like this dictation, so the model sees how the user writes
-/// there, the names they use and what they write about. Taken from Jot's own
+/// there, the names they use and what they write about. Taken from Jott's own
 /// history (so "Keep history" bounds it, and no history means none), chosen
 /// by sentence-embedding similarity (`PersonalStyleRetrieval`, the texting
 /// style's code), with the texting style's privacy filter. Held in memory

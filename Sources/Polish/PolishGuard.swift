@@ -1,7 +1,7 @@
 import Foundation
 
 /// The guard: refuses a reply only when it is broken, never because it
-/// rewrote too much. When it says no, Jot types the rule-cleaned text
+/// rewrote too much. When it says no, Jott types the rule-cleaned text
 /// instead, exactly as it would with Polish off.
 ///
 /// Broken means: nothing came back; the model answered or acted on the

@@ -14,11 +14,11 @@ when the guard finds it is not broken.
 - **The Dictionary is a strong hint, not a guarantee.** Whisper is shown the
   terms in its prompt and usually spells them as written (96.8% to 100% on
   synthetic tests), but nothing forces it: a word said unclearly can still
-  come out as a sound-alike, and a short name like "Jot" is the easiest to
+  come out as a sound-alike, and a short name like "Jott" is the easiest to
   lose. Only the first 40 terms (400 characters) are used. A term that is
   also an ordinary word ("Slack", "Linear") is sometimes capitalised where
   the ordinary word was meant. The measurements are on synthetic voices and
-  one person's recordings, none of which say "Jot"; more real voices would
+  one person's recordings, none of which say "Jott"; more real voices would
   help (`make vocabulary-bench`, `docs/DESIGN.md`).
 - **Invented phrases still get through sometimes.** The stock-phrase filter is
   tuned never to drop real speech. On synthetic tests, 5 of 12 phrases Whisper
@@ -32,7 +32,7 @@ when the guard finds it is not broken.
 - **Web apps count as "everything else".** Style is chosen from the
   frontmost app's bundle identifier only, so a mail or chat site in a browser
   gets the browser's style. Telling them apart would mean reading the
-  browser's address, which Jot does not do.
+  browser's address, which Jott does not do.
 - **Self-corrections are typed as said, unless Polish applies them.** The
   rules leave "Tuesday, no wait, Wednesday" alone; they cannot tell a
   correction from a sentence. Polish applies them.
@@ -48,7 +48,7 @@ when the guard finds it is not broken.
 - **E4B often leaves a spoken correction in.** "6:15, no wait, 6:30" can come
   through as said; Max (Gemma 4 12B) applies them, at about three times the
   time.
-- **Lists and mentions are plain text.** Jot pastes characters, so a list or
+- **Lists and mentions are plain text.** Jott pastes characters, so a list or
   an "@Name" in Slack is text, not Slack's own list or mention.
 - **Some settings have no control in the window.** These still work with
   their stored values: voice macros, pressing Enter after a dictation, sound
@@ -69,13 +69,13 @@ when the guard finds it is not broken.
   quick.
 - **Updates need a Developer ID release.** Development and ad-hoc builds
   never update; copies from a disk image update once a release made with
-  `Tools/release.sh` is installed. A Jot that cannot replace itself (run from
+  `Tools/release.sh` is installed. A Jott that cannot replace itself (run from
   the disk image or Downloads, or installed by another user) says so and
   links to the releases page.
 
 ## Ideas not built
 
-- **Pause music while dictating.** Jot can mute audio output during a
+- **Pause music while dictating.** Jott can mute audio output during a
   dictation; pausing whatever is playing, and resuming it after, would be
   kinder. It must use only local system interfaces.
 - **Spoken "new line" and "new paragraph".** A trailing "press enter" is
@@ -94,7 +94,7 @@ when the guard finds it is not broken.
 
 ## Needs testing on other hardware
 
-Jot has been tried on few Macs so far. Reports from other setups are welcome,
+Jott has been tried on few Macs so far. Reports from other setups are welcome,
 especially:
 
 - M1 Macs and Macs with 8 GB of memory: transcription time and memory use
@@ -109,7 +109,7 @@ especially:
 - The pill on several displays, in full-screen apps, and with Stage Manager.
 - Reduce Motion, Reduce Transparency and Increase Contrast.
 - Pasting into a password field, where macOS blocks synthetic keystrokes and
-  Jot should leave the text on the clipboard instead.
+  Jott should leave the text on the clipboard instead.
 - **The first real update**, from one notarized release to the next: that
   Xcode's Developer ID export and the notary service accept the nested
   helper, that GitHub still redirects downloads to the hosts in

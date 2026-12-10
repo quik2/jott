@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dictionary: the names and terms Jot should always spell right. Same page
+/// Dictionary: the names and terms Jott should always spell right. Same page
 /// grammar as Home: a title, one card to act in, then the list with its search.
 struct JotDictionaryView: View {
     @Environment(JotServices.self) private var services
@@ -25,7 +25,7 @@ struct JotDictionaryView: View {
     private var showsSearch: Bool { services.dictionary.words.count >= 10 }
 
     var body: some View {
-        JotPage(title: "Dictionary", subtitle: "Jot listens for these names and terms and spells them your way.") {
+        JotPage(title: "Dictionary", subtitle: "Jott listens for these names and terms and spells them your way.") {
             addCard
                 .padding(.top, JotLayout.headerGap)
 

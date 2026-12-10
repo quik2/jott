@@ -108,12 +108,12 @@ final class Context: @unchecked Sendable {
         PillGeometry(raw: try link.command("pillGeometry"))
     }
 
-    /// The pill window as the window server lists it (owner "Jot", 512 x 614),
+    /// The pill window as the window server lists it (owner "Jott", 512 x 614),
     /// in AppKit coordinates. Checks the app's own report against reality.
     func pillWindowFromWindowServer() -> CGRect? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        for window in list where window[kCGWindowOwnerName as String] as? String == "Jot" {
+        for window in list where window[kCGWindowOwnerName as String] as? String == "Jott" {
             guard let dict = window[kCGWindowBounds as String] as? NSDictionary,
                   let b = CGRect(dictionaryRepresentation: dict),
                   abs(b.width - 512) < 1, abs(b.height - 614) < 1 else { continue }
@@ -122,7 +122,7 @@ final class Context: @unchecked Sendable {
         return nil
     }
 
-    /// Clicks a point on Jot's pill window, and only there: the pointer is
+    /// Clicks a point on Jott's pill window, and only there: the pointer is
     /// moved first, and the click is posted only once the pill has stopped
     /// letting clicks through at that point (its 30 Hz poll) and the
     /// runner is still in front, so a click can never reach another app.
@@ -191,7 +191,7 @@ final class Context: @unchecked Sendable {
 
     var audioDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Jot/audio", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Jott/audio", isDirectory: true)
     }
 
     func history() -> [[String: Any]] {
@@ -1473,7 +1473,7 @@ enum Scenarios {
     /// run when there is none (nothing is downloaded during a test).
     static var setAsideModels: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Jot.acceptance-saved/AppSupport/Models", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Jott.acceptance-saved/AppSupport/Models", isDirectory: true)
     }
 
     static func polishRow(_ c: Context, since mark: UInt64) -> [String: Any]? {

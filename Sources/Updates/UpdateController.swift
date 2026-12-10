@@ -19,7 +19,7 @@ import Foundation
 final class UpdateController: ObservableObject {
     static let shared = UpdateController()
 
-    /// "Keep Jot up to date". Default on.
+    /// "Keep Jott up to date". Default on.
     static let automaticUpdatesKey = "automatic_updates"
     /// The Info.plist key `Tools/release.sh` stamps with the GitHub
     /// repository. Absent in ordinary builds, which then show no Updates row.

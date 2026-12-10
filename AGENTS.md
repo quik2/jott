@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Jot is a macOS menu bar dictation app: hold a key, speak, and the text is
+Jott is a macOS menu bar dictation app: hold a key, speak, and the text is
 typed into the frontmost app. Speech is transcribed on the Mac by whisper.cpp,
 cleaned by fixed rules, optionally polished by a language model that runs on
 the Mac (Polish), and pasted. It is built with `swiftc` and `make` only:
@@ -26,8 +26,8 @@ A change that breaks one of these is wrong, however small.
   Accessibility, clipboard or history code. Building uses the network only
   in `make setup`.
 - **No new permissions or entitlements.** Microphone and Accessibility only.
-  The one exception is Full Disk Access, never requested by Jot, which the
-  user may grant for the opt-in "Your texting style" only, so that Jot can
+  The one exception is Full Disk Access, never requested by Jott, which the
+  user may grant for the opt-in "Your texting style" only, so that Jott can
   read Messages' database (`~/Library/Messages/chat.db`, sent rows only,
   read-only, only after the user clicks Learn or "Allow access"; while it
   waits for access it only opens and closes the file once a second to see
@@ -40,7 +40,7 @@ A change that breaks one of these is wrong, however small.
   window's title and text (a bounded walk) and the focused field's text near
   the cursor and selection; and right before each paste, within 80 ms, the
   few characters on either side of the cursor (`readCursorEdges`), to join
-  the text to them. Never Jot itself, never the password managers in
+  the text to them. Never Jott itself, never the password managers in
   `ScreenContextPolicy.deniedBundleIdentifiers`, never a secure field (nothing
   at all while one is focused). It is used for that dictation only (names in
   Whisper's prompt after the Dictionary's, and the title, names and text in
@@ -84,7 +84,7 @@ A change that breaks one of these is wrong, however small.
 
 ```bash
 make setup                 # once: whisper.cpp and llama.cpp source and the Whisper models (network)
-make                       # build build/Jot.app
+make                       # build build/Jott.app
 make check                 # type-check (also the acceptance build), tests, plist and script checks, verify-privacy
 make verify-privacy        # the app links no networking; the helper no capture/AX/clipboard/history
 make updater-test          # the update helper end to end, against a local server (about 90 s)
@@ -107,7 +107,7 @@ with simulated key presses and pill clicks, substitutes prepared speech files
 for the recorded audio, and asserts on an event log (43 scenarios;
 `ONLY=name,name` runs a few). It needs an Apple Development identity and
 Accessibility for the terminal; do not run it unless asked, because it quits
-running copies of Jot, mutes the sound output and moves the app's data aside
+running copies of Jott, mutes the sound output and moves the app's data aside
 for the run.
 
 ## Where things live
@@ -172,7 +172,7 @@ for the run.
 - **`make` does not rebuild when only flags change.** The app target depends
   on sources, not on `SWIFT_OPT_FLAGS`, `SWIFT_DEFINES` or
   `CODESIGN_IDENTITY`. After a debug build, delete
-  `build/Jot.app/Contents/MacOS/Jot` before building with other flags.
+  `build/Jott.app/Contents/MacOS/Jott` before building with other flags.
 - **`make check` needs `make setup` first.** The type-check reads whisper.cpp's
   headers through a generated module map. `make test` does not.
 - **Warnings are errors** in `make check`, `make test` and the tools.
@@ -224,7 +224,10 @@ for the run.
   - The bundle ID (`BUNDLE_ID` in the `Makefile`, `Info.plist`,
     `Tools/package.sh` and `Tools/release.sh`) and
     the app name (`APP_NAME`): the Application Support folder, preferences and
-    permission grants all follow them.
+    permission grants all follow them. The app was called Jot until it became
+    Jott; `Sources/AppDataMigration.swift` moves `Application Support/Jot` to
+    `Application Support/Jott` once, as the app delegate's first property,
+    before anything opens the folder (never in the acceptance build).
   - The two `Info.plist` keys that name the bundled models
     (`WhisperSettings.modelInfoKey` and `vadModelInfoKey`); the `Makefile`
     and `Tools/package.sh` write and check the same keys.

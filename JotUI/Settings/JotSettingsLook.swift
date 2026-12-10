@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Settings > Look: a small screen that shows the choices at once (a
-/// miniature Jot window in the accent and appearance, and the pill where it
+/// miniature Jott window in the accent and appearance, and the pill where it
 /// sits; click a spot to move it), then the accent and the appearance.
 struct JotSettingsLook: View {
     @Environment(JotServices.self) private var services
@@ -33,7 +33,7 @@ struct JotSettingsLook: View {
 
 // MARK: - Preview screen
 
-/// A miniature Mac screen: a menu bar, a small Jot window drawn with the
+/// A miniature Mac screen: a menu bar, a small Jott window drawn with the
 /// accent's roles, and the six spots the pill can sit in. The chosen spot
 /// holds the pill (dark glass, accent bars, as it looks while listening);
 /// the others are quiet outlines that can be clicked.
@@ -170,7 +170,7 @@ private struct JotLookPill: View {
     }
 }
 
-/// A small Jot window drawn with the accent's roles: the sidebar's selected
+/// A small Jott window drawn with the accent's roles: the sidebar's selected
 /// row (selection wash, ink), text, and a primary button (fill).
 private struct JotMiniWindow: View {
     var body: some View {

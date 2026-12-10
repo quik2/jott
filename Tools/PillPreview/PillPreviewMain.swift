@@ -38,7 +38,7 @@ final class PillPreviewDelegate: NSObject, NSApplicationDelegate {
         let host = NSHostingView(rootView: PillPreviewControlView(controls: controls))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "Jot Pill Preview"
+        window.title = "Jott Pill Preview"
         window.contentView = host
         window.center()
         window.setFrameOrigin(NSPoint(x: window.frame.minX, y: window.frame.minY + 120))
@@ -308,7 +308,7 @@ enum PillPreviewScript {
         }
         RunLoop.main.add(audio, forMode: .common)
         await pause(1.0)
-        guard let panel = NSApp.windows.first(where: { $0.title == "Jot Pill" }) else { print("no pill window"); exit(1) }
+        guard let panel = NSApp.windows.first(where: { $0.title == "Jott Pill" }) else { print("no pill window"); exit(1) }
         let restingPill = FlowPillGeometry.pillRect(size: FlowPillState.resting.size, window: panel.frame, position: position)
         let onPill = CGPoint(x: restingPill.midX, y: restingPill.midY)
         // PILL_PREVIEW_BACKDROP=light|dark: this process's own plain window

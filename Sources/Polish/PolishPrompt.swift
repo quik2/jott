@@ -8,7 +8,7 @@ import Foundation
 /// brief gives it the judgment (fix what the recogniser misheard, drop the
 /// fillers and false starts, keep every point and the speaker's voice) and
 /// the context does the rest: the app, what is on screen there, and what
-/// the user wrote there before. The examples are Jot's own and synthetic;
+/// the user wrote there before. The examples are Jott's own and synthetic;
 /// none comes from anyone's dictation.
 ///
 /// The instructions and examples are the fixed part of every request, so the
@@ -203,7 +203,7 @@ enum PolishPrompt {
         let written: String
     }
 
-    /// Synthetic, written for Jot: real clean-ups in different places.
+    /// Synthetic, written for Jott: real clean-ups in different places.
     static let examples: [Example] = [
         Example(
             context: Context(appName: "Claude", setting: PolishProfiles.defaults[PolishProfiles.ai]!.setting,

@@ -4,6 +4,7 @@ import Foundation
 struct JotTests {
     static func main() {
         AccentPaletteTests.run()
+        AppDataMigrationTests.run()
         AutomaticMicrophoneTests.run()
         CancelledDictationTests.run()
         DictationFlowTests.run()

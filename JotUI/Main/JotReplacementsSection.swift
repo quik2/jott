@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dictionary > Replacements: "when Jot hears X, write Y". A heading, one
+/// Dictionary > Replacements: "when Jott hears X, write Y". A heading, one
 /// line saying what it is, an add card in the same style as the word field,
 /// and, once there are any, one card of rows in the settings-row style.
 struct JotReplacementsSection: View {
@@ -24,7 +24,7 @@ struct JotReplacementsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JotSectionHeader(title: "Replacements", count: list.isEmpty ? nil : list.count) { EmptyView() }
-            Text("When Jot hears one thing, write another. For names it gets wrong, or text you say often.")
+            Text("When Jott hears one thing, write another. For names it gets wrong, or text you say often.")
                 .font(JotFont.make(.secondary))
                 .foregroundStyle(JotColor.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -45,7 +45,7 @@ struct JotReplacementsSection: View {
     private var addCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                field("When Jot hears", text: $heard, as: .heard)
+                field("When Jott hears", text: $heard, as: .heard)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(JotColor.tertiary)
@@ -105,12 +105,12 @@ struct JotReplacementsSection: View {
                 fresh = replacement.id
                 JotHaptics.success()
             case .duplicate(let existing):
-                note = "Jot already replaces \u{201C}\(existing)\u{201D}."
+                note = "Jott already replaces \u{201C}\(existing)\u{201D}."
                 fresh = services.dictionary.replacements.first { $0.heard == existing }?.id
             case .heardTooLong:
-                note = "Keep what Jot hears to 60 characters or fewer."
+                note = "Keep what Jott hears to 60 characters or fewer."
             case .writtenTooLong:
-                note = "Keep what Jot writes to 2,000 characters or fewer."
+                note = "Keep what Jott writes to 2,000 characters or fewer."
             case .empty:
                 note = nil
             }

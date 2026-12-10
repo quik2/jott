@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Jot disk image from an app, with the same steps as
+# Builds the Jott disk image from an app, with the same steps as
 # Tools/package.sh: a staging folder with the app and an Applications link,
 # the background from Branding/out (1x and 2x in one TIFF), the window layout
 # written by Tools/DMGLayout (no Finder scripting), then `hdiutil convert` to a

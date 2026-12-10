@@ -16,7 +16,7 @@ enum OtherWindow {
         let screen = NSScreen.screens.first?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = CGRect(x: screen.minX + 24, y: screen.maxY - 24 - 280 - 40 - 160, width: 360, height: 160)
         let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "Jot acceptance: other app"
+        window.title = "Jott acceptance: other app"
         let textView = QuietTextView(frame: CGRect(origin: .zero, size: frame.size))
         textView.isRichText = false
         window.contentView = textView

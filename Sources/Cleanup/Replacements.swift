@@ -1,6 +1,6 @@
 import Foundation
 
-/// "When Jot hears X, write Y" (the Dictionary's Replacements). Pure and
+/// "When Jott hears X, write Y" (the Dictionary's Replacements). Pure and
 /// deterministic; the test runner compiles this file.
 ///
 /// Applied to the cleaned text after `RuleCleanup.clean` and before
@@ -104,10 +104,10 @@ enum ReplacementRules {
 
     /// The vocabulary string given to Whisper: the Dictionary's words only.
     /// A replacement's written text is deliberately NOT given to Whisper as a
-    /// hint. A replacement means "when Jot hears X, write Y"; hinting Y
-    /// changes what Jot hears, so Whisper writes something close to Y that no
+    /// hint. A replacement means "when Jott hears X, write Y"; hinting Y
+    /// changes what Jott hears, so Whisper writes something close to Y that no
     /// longer matches X, and the replacement never fires (it wrote
-    /// "BlueHarbor's" for a rule "blue harbor" -> "BlueHarbor-9"). Names Jot
+    /// "BlueHarbor's" for a rule "blue harbor" -> "BlueHarbor-9"). Names Jott
     /// should hear go in the Dictionary.
     static func promptVocabulary(dictionary: String, replacements: [DictionaryReplacement]) -> String {
         dictionary
