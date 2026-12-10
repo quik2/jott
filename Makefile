@@ -480,7 +480,7 @@ POLISH_EVAL_SOURCES = \
 	Tools/PolishEval/PolishEvalMain.swift \
 	Tools/PolishEval/PolishMetrics.swift
 
-.PHONY: polish-eval polish-eval-build site-check
+.PHONY: polish-eval polish-eval-build site-check cases-check
 polish-eval-build: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP)
 	@mkdir -p "$(BUILD_DIR)"
 	swiftc -O -parse-as-library -warnings-as-errors -o "$(POLISH_EVAL_TOOL)" -sdk $(SDK_PATH) \
@@ -497,6 +497,13 @@ polish-eval: polish-eval-build
 # prompt with their screen context: PASS or FAIL per row, and the text.
 site-check:
 	@$(MAKE) --no-print-directory polish-eval INPUT=Tools/PolishEval/site-demos.jsonl ARGS="--show $(ARGS)"
+
+# Jott's synthetic regression suite: every kind of dictation (lists,
+# corrections, names, numbers, questions, code, short texts, requests for a
+# message and dictations that only mention one) in the apps where it matters.
+# PASS or FAIL per row, a count per category and the false-compose count.
+cases-check:
+	@$(MAKE) --no-print-directory polish-eval INPUT=Tools/PolishEval/cases.jsonl ARGS="--show $(ARGS)"
 
 # --- Acceptance harness (Tools/Acceptance, see docs/DESIGN.md) ---------------
 # `make acceptance-app` builds build/acceptance/Jott.app: the real app with
