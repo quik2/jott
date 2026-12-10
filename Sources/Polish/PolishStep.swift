@@ -76,31 +76,63 @@ enum PolishStep {
     }
 
     /// The kinds of app where the user may ask for a message to be written:
-    /// conversations with people and everything else. Never an AI assistant,
-    /// a code editor or a terminal, where everything said is for the assistant.
-    static func composes(in kind: AppKind) -> Bool { kind != .aiAndCode }
+    /// conversations with people (messages, work chat, email). Never an AI
+    /// assistant, a code editor or a terminal, where everything said is for
+    /// the assistant, and never a browser, a note or a document: a tester's
+    /// "Say I'm a signatory…" in a browser was a prompt for an AI on a web
+    /// page, which Jott cannot tell from the bundle identifier.
+    static func composes(in kind: AppKind) -> Bool { kind == .personal || kind == .work || kind == .email }
 
-    /// Whether this dictation may be a request for a message: the app is one
-    /// where a message can be asked for, and the words open like a request
-    /// ("respond", "tell her…", "say no nicely"). Only then does Polish see
-    /// messages the user sent before (as a reference for the message's tone):
-    /// shown with an ordinary dictation, the model copied their wording and
-    /// their slang onto words the user had said.
+    /// Whether this dictation may be a request for a message, decided by
+    /// code before the model sees it: the app is one where a message can be
+    /// asked for, and the words are an instruction to write one
+    /// (`isRequest`). Only then may the reply be a message (`finish`), does
+    /// the reply get the message's budget, and does Polish see messages the
+    /// user sent before (shown with an ordinary dictation, the model copied
+    /// their wording and slang onto words the user had said). Whatever the
+    /// model writes, anything else is typed as dictation.
     static func mayCompose(in kind: AppKind, _ text: String) -> Bool {
-        composes(in: kind) && isRequestShaped(text)
+        composes(in: kind) && isRequest(text)
     }
 
     /// The pill's words when a message the user asked for could not be written.
     static let notComposedNotice = "Couldn't write the reply. Nothing was typed."
 
-    /// Words that open like a request to write something ("say…",
-    /// "tell her…", "respond"): only to decide what an echoed message is.
-    static func isRequestShaped(_ text: String) -> Bool {
+    /// The verbs a request for a message opens with ("respond", "say no
+    /// nicely", "tell her I'm down").
+    static let requestVerbs: Set<String> = ["say", "tell", "respond", "reply", "answer", "text", "write", "ask", "let"]
+    /// Words said before a request that do not change it.
+    static let requestOpeners: Set<String> = ["ok", "okay", "um", "uh", "so", "hey", "jot", "jott", "please", "just"]
+    /// An instruction is short: the longest of a tester's 80 was 5 words.
+    /// A long dictation that opens with "respond" or "tell" is the user's
+    /// own text ("Respond to this whenever you get a chance, but honestly
+    /// I've been thinking…"), never a request.
+    static let requestMaxWords = 30
+
+    /// Words that are an instruction to write a message rather than the
+    /// message itself. Not a request: anything addressed to the person
+    /// reading ("tell me when you're outside", "text me when you land",
+    /// "tell you what", "let us know"); the verb used as a noun ("answer is
+    /// no", "reply all is broken"); "say what you want"; a "tell", "ask" or
+    /// "let" whose words speak to the reader ("tell Ana I said hi when you
+    /// see her"); and anything long.
+    static func isRequest(_ text: String) -> Bool {
+        if isBareRequest(text) { return true }
         var words = PolishText.words(text)
-        while let first = words.first, ["ok", "okay", "um", "uh", "so", "hey", "jot", "jott", "please", "just"].contains(first) {
-            words.removeFirst()
+        while let first = words.first, requestOpeners.contains(first) { words.removeFirst() }
+        guard let verb = words.first, requestVerbs.contains(verb), words.count <= requestMaxWords else { return false }
+        let rest = Array(words.dropFirst())
+        let next = rest.first ?? ""
+        if ["me", "us", "you", "ya", "u", "yourself", "y'all"].contains(next) { return false }
+        if ["is", "was", "all", "from", "of", "and"].contains(next) { return false }
+        if verb == "say", next.hasPrefix("what") || next.hasPrefix("how") { return false }
+        // "Say hi to your mom for me": a greeting passed on, said to the reader.
+        if verb == "say", ["hi", "hello", "hey"].contains(next), rest.dropFirst().first == "to" { return false }
+        if ["tell", "ask", "let"].contains(verb) {
+            if rest.contains(where: { ["you", "your", "you're", "u", "ur", "yours", "yourself"].contains($0) }) { return false }
+            if verb == "let", !rest.prefix(4).contains("know") { return false }
         }
-        return ["say", "tell", "respond", "reply", "answer", "text", "write", "ask", "let"].contains(words.first ?? "")
+        return true
     }
 
     /// A bare request for a reply ("Respond.", "reply to her", "answer
@@ -178,17 +210,25 @@ enum PolishStep {
         // and otherwise nothing at all. Where no message may be written (an
         // AI assistant), a reply that is one is broken.
         if pieces == nil, let message = PolishPrompt.composedMessage(reply) {
-            guard composes else {
+            // Code decides whether these words can be a request at all; the
+            // model only writes the message. A "message" for anything else
+            // is the model taking dictation for a request: typed as
+            // dictation, the reply itself when it is the user's words, or
+            // the rules' text. Never a reply the user did not ask for.
+            guard composes, isRequest(fallback?.text ?? input) || isRequest(input) else {
+                if PolishGuard.isNearCopy(input: input, output: message) {
+                    return finish(input: input, reply: message, protectedTexts: protectedTexts, inputProtected: inputProtected,
+                                  keepsCode: keepsCode, dictionary: dictionary, chat: chat, composes: false, fallback: fallback)
+                }
                 return Result(text: fallback?.text ?? input, outcome: .fellBack(.answered),
                               protected: fallback?.protected ?? inputProtected)
             }
             let cleaned = plainPunctuation(withoutMarkup(message, input: input), input: input, dictionary: dictionary, chat: chat)
-            // A "message" that is the dictation word for word: the model took
-            // dictation for a request and wrote it down. Typed as dictation,
-            // unless the words are themselves a request ("say I got it").
-            if PolishText.words(cleaned) == PolishText.words(input), !isRequestShaped(input) {
-                return finish(input: input, reply: message, protectedTexts: protectedTexts, inputProtected: inputProtected,
-                              keepsCode: keepsCode, dictionary: dictionary, chat: chat, composes: composes, fallback: fallback)
+            // A "message" that is the request word for word ("Say I got
+            // it"): the request typed into the chat would be the worst
+            // outcome, so nothing is typed.
+            if PolishText.words(cleaned) == PolishText.words(input) {
+                return Result(text: "", outcome: .notComposed(PolishGuard.MessageRejection.notTheMessage.rawValue), protected: [])
             }
             // The model must not hand back one of Jott's own example messages
             // (E4B did, twice in 80 real conversations).
@@ -201,8 +241,8 @@ enum PolishStep {
             return Result(text: cleaned, outcome: .composed, protected: ranges(of: protectedTexts, in: cleaned))
         }
         var cleaned = withDictatedEmoji(
-            plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
-                             input: input, dictionary: dictionary, chat: chat),
+            withoutSpeechOpeners(plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
+                                                  input: input, dictionary: dictionary, chat: chat)),
             input: input)
         if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
             if composes, isBareRequest(fallback?.text ?? input) {
@@ -215,6 +255,12 @@ enum PolishStep {
         // reply or, when the model dropped them, from the rules' text.
         if let list, pieces == nil, !PolishLists.isWritten(list, in: cleaned) {
             cleaned = PolishLists.written(cleaned) ?? PolishLists.written(fallback?.text ?? input) ?? cleaned
+        }
+        // A long text the model left as one block goes in paragraphs, by code
+        // (never splitting a replacement's text).
+        if !cleaned.contains("\n"), PolishText.whitespaceTokens(input).count >= paragraphWords {
+            let split = paragraphed(cleaned)
+            if ranges(of: protectedTexts, in: split).count == ranges(of: protectedTexts, in: cleaned).count { cleaned = split }
         }
         let outcome = pieces.map { Outcome.partly(polished: $0.polished, of: $0.of) } ?? .polished
         return Result(text: cleaned, outcome: outcome, protected: ranges(of: protectedTexts, in: cleaned))
@@ -262,6 +308,88 @@ enum PolishStep {
         if text.hasSuffix("."), !text.hasSuffix("..") { text.removeLast() }
         return text + " " + String(emoji)
     }
+
+    /// The "So", "And", "And then" and "Like," that open a sentence in the
+    /// middle of a dictation and only carry speech from one sentence to the
+    /// next ("…to the shock. So it starts…", "…the tone. And then it…").
+    /// The brief asks the model to drop them and Max mostly keeps them: in
+    /// a tester's dictations it began 121 sentences with "So" and 120 with
+    /// "And" where the reference app began 16 and 17. Code finishes the job
+    /// on the rewrite, measured to help on every set (docs/DESIGN.md,
+    /// "Measured"). Never the dictation's first word, which the reference
+    /// app keeps ("So what would you change?"); "So" and "And" only before a
+    /// subject or a clause ("So if…", "And I think…"), never as a word of
+    /// their own ("So far", "And yet"); "Like" only with its comma.
+    static func withoutSpeechOpeners(_ text: String) -> String {
+        guard text.contains(". ") || text.contains("? ") || text.contains("! ") || text.contains("\n") else { return text }
+        let ns = text as NSString
+        var output = "", last = 0
+        for match in speechOpener.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let opener = ns.substring(with: match.range(at: 2))
+            let comma = match.range(at: 3).length > 0
+            let nextRange = match.range(at: 4)
+            let next = ns.substring(with: nextRange)
+            let bare = next.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",.?!:;\"'"))
+            guard comma || (opener != "Like" && openerFollowers.contains(bare)) else { continue }
+            let openerStart = match.range(at: 2).location
+            output += ns.substring(with: NSRange(location: last, length: openerStart - last))
+            output += next.prefix(1).uppercased() + next.dropFirst()
+            last = NSMaxRange(nextRange)
+        }
+        guard last > 0 else { return text }
+        return output + ns.substring(from: last)
+    }
+
+    /// A sentence end inside the text (never its start), then the opener.
+    private static let speechOpener = try! NSRegularExpression(
+        pattern: "(?<=\\S)([.?!][ \\t]+|[ \\t]*\\n[ \\t\\n]*)(So|And so|And then|And|Like)(,?)[ \\t]+([^\\s]+)")
+    private static let openerFollowers: Set<String> = [
+        "i", "i'm", "i'll", "i've", "i'd", "you", "you're", "we", "we're", "they", "they're", "he", "she", "it", "it's",
+        "that", "that's", "this", "there", "there's", "the", "a", "an", "if", "when", "now", "then", "basically", "let's",
+        "can", "could", "do", "does", "is", "are", "how", "why", "once", "every", "my", "your", "our", "all", "in", "for",
+    ]
+
+    /// A dictation this long is written in paragraphs: the reference app
+    /// broke 60% to 86% of a tester's dictations of 120 words or more into
+    /// paragraphs, Max about one in six of those up to 240 words.
+    static let paragraphWords = 120
+
+    /// One long block as paragraphs, the words untouched: a break before a
+    /// sentence that turns to something else ("Also", "Now", "Another",
+    /// "Finally", "Okay"…) once the paragraph has 40 words, and before any
+    /// sentence that would take it past 100; a last bit under 15 words stays
+    /// with the one before. A sentence ends after two lower-case letters or
+    /// digits and a full stop, or a question or exclamation mark, so "Dr."
+    /// and "U.S." never end one. Asking the model for paragraphs (a note above
+    /// the transcript) got them, but it then rewrote more and its words
+    /// moved away from the reference app's (Max +0.005 WERmac on 102 long
+    /// dictations), so code places them.
+    static func paragraphed(_ text: String) -> String {
+        let sentences = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "(?<=[a-z0-9)\"'][a-z0-9)\"'][.?!]|[?!])\\s+(?=[A-Z\"'])", with: "\u{0}", options: .regularExpression)
+            .split(separator: "\u{0}").map(String.init)
+        guard sentences.count > 1 else { return text }
+        func words(_ part: [String]) -> Int { part.reduce(0) { $0 + PolishText.whitespaceTokens($1).count } }
+        var paragraphs: [[String]] = [], current: [String] = []
+        for sentence in sentences {
+            let turns = paragraphTurns.contains { sentence.hasPrefix($0 + " ") || sentence.hasPrefix($0 + ",") }
+            if !current.isEmpty, (words(current) >= 40 && turns) || words(current) + PolishText.whitespaceTokens(sentence).count > 100 {
+                paragraphs.append(current)
+                current = []
+            }
+            current.append(sentence)
+        }
+        if !current.isEmpty {
+            if !paragraphs.isEmpty, words(current) < 15 { paragraphs[paragraphs.count - 1] += current } else { paragraphs.append(current) }
+        }
+        return paragraphs.map { $0.joined(separator: " ") }.joined(separator: "\n\n")
+    }
+
+    private static let paragraphTurns = [
+        "Also", "Now", "Next", "Another", "The other", "Finally", "Second", "Secondly", "Third", "Lastly", "Then", "Okay",
+        "Overall", "Basically", "Anyway", "Anyways", "Separately", "On top of", "In terms of", "As for", "One more",
+        "Last thing", "But", "Right now", "Honestly", "Ideally", "First",
+    ]
 
     /// Personal and work messages: casual places, where a semicolon reads stiff.
     static func isChat(_ kind: AppKind) -> Bool { kind == .personal || kind == .work }

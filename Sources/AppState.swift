@@ -2377,8 +2377,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let composes = PolishStep.composes(in: kind)
         var seconds = PolishStep.deadline(words: words, large: request.isLarge)
         // A message the user asks for ("respond") is written, not copied, so
-        // it has its own, longer budget once the reply shows it is one.
-        var composeSeconds = composes ? PolishStep.composeDeadline(words: words, large: request.isLarge) : nil
+        // it has its own, longer budget once the reply shows it is one; only
+        // for words code judged to be a request (`PolishStep.mayCompose`).
+        var composeSeconds = PolishStep.mayCompose(in: kind, input)
+            ? PolishStep.composeDeadline(words: words, large: request.isLarge) : nil
         #if JOT_ACCEPTANCE
         if let forced = PolishController.acceptanceDeadlineValue { seconds = forced; composeSeconds = nil }
         #endif

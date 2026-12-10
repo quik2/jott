@@ -60,12 +60,17 @@ A change that breaks one of these is wrong, however small.
   sentences are shown only when they ask for a message, as a reference for
   its tone: shown with ordinary dictation, the model copied them. Its reply
   is typed as written (less markup and any dash the user did not dictate,
-  `PolishStep.plainPunctuation`) unless `PolishGuard` finds it broken (empty, an answer
-  instead of a rewrite, runaway length, a Dictionary replacement lost); on
+  `PolishStep.plainPunctuation`, and the speech openers "So"/"And" in mid-text,
+  `withoutSpeechOpeners`) unless `PolishGuard` finds it broken (empty, an answer
+  instead of a rewrite, runaway length, most of what was said dropped, a
+  Dictionary replacement lost); on
   any refusal, error or missed deadline the rule-cleaned text is typed
   unchanged. When the user asks for a message instead ("respond", "tell
   her…"), the reply starts with the `<compose>` line and is the message,
-  checked by `PolishGuard.checkMessage`; a refused or late message (or a
+  checked by `PolishGuard.checkMessage`. Code, not the model, decides
+  whether the words can be such a request (`PolishStep.mayCompose`: a
+  messages, work-chat or email app, and an instruction to write,
+  `isRequest`); a marker reply to anything else is typed as dictation; a refused or late message (or a
   bare "respond" with no usable reply) types nothing and the pill says so,
   never the request itself. Never give the model network access, never log its input or
   output, and treat its output as untrusted data (no part of it is executed).
@@ -105,6 +110,7 @@ make transcribe-test FILE=path.wav   # engine and rules on audio files
 make verify-engines        # whisper.cpp and llama.cpp share one ggml (part of make check)
 make polish-eval INPUT=file.jsonl    # the real Polish code over your own {"raw","target","app","screen","past"} lines
 make site-check            # the landing site's demos through the real Polish prompt: PASS/FAIL per row
+make cases-check           # Tools/PolishEval/cases.jsonl, the synthetic suite: PASS/FAIL, per category, false compose
 JotUI/build-preview.sh --run --screen home   # the window with sample data
 make pill-snapshots        # every pill state into build/pill-snapshots/
 make pill-preview          # the real pill panel with a control window (PILL_PREVIEW_SCRIPT=dir: scripted frames)
