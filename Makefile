@@ -80,6 +80,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Transcription/ClipboardPlan.swift \
 	Sources/Transcription/DeliveryQueue.swift \
 	Sources/Transcription/DictationTimings.swift \
+	Sources/Transcription/PasteText.swift \
 	Sources/Transcription/SpeechTime.swift \
 	Sources/Transcription/WhisperSettings.swift \
 	Sources/ShortcutCore/DictationShortcutSessionController.swift \

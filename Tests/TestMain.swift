@@ -28,6 +28,7 @@ struct JotTests {
         PolishTests.run()
         PersonalStyleTests.run()
         ScreenContextTests.run()
+        PasteTextTests.run()
         print("JotTests passed")
     }
 }

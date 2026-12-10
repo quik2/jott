@@ -52,9 +52,10 @@ only third-party code; both are linked statically, against one ggml.
 7. **Delivery.** The result (text, a "press enter", a notice, or nothing) is
    filed in the delivery line. `AppState.pumpDelivery` delivers one result at
    a time, in the order the dictations stopped: it waits for the dictation key
-   to be released, checks that the paste can reach the right app
-   (`PasteDelivery.decide`), writes the text to the clipboard, sends ⌘V, and
-   later puts the clipboard back (see "Pasting").
+   to be released, reads the characters around the cursor, checks that the
+   paste can reach the right app (`PasteDelivery.decide`), shapes the text
+   for where it lands (`PreparedPaste`), writes it to the clipboard, sends
+   ⌘V, and later puts the clipboard back (see "Pasting").
 8. **Done.** `AppState.syncPill` sets the pill from the real state: a
    recording keeps its look, dictations still transcribing or waiting show
    "processing", otherwise a waiting notice shows or the pill returns to rest.
@@ -899,7 +900,10 @@ the focused window's title; the focused field's text near the cursor (for a
 long document only the 1,500 characters before the cursor and a few hundred
 after, through `AXStringForRange`) and its selection; and the window's text,
 from a bounded walk (`ScreenTextWalk`): at most 2,500 elements, 64 deep and
-4,000 characters, text roles only, controls skipped. The walk visits the last
+4,000 characters, text roles only, controls skipped. And right before each
+paste, `readCursorEdges` reads the focused field once more, but only the 8
+characters before the cursor and the 2 after it (`CursorEdges`), to join the
+text to them (see "Pasting"); they are used for that paste and dropped. The walk visits the last
 child first, so the lowest text in the window (a chat's newest messages,
 next to its compose field) is read first and kept when the walk is cut
 short. Never Screen Recording, never a screenshot.
@@ -973,8 +977,47 @@ Jot types by putting the text on the clipboard and sending ⌘V.
 - The text is written with the standard "transient" pasteboard markers, so
   clipboard managers skip it, unless the user has asked to keep dictations in
   clipboard history.
-- A sentence ending in ".", "!" or "?" gets a trailing space so the next
-  dictation does not run into it.
+- **The text joins what is in the field, as a person would type it**
+  (`PasteJoin` in `Sources/Transcription/PasteText.swift`, pure and tested).
+  Right before ⌘V, `ScreenContextReader.readCursorEdges` reads up to 8
+  characters before the cursor (or the selection) and 2 after it through
+  Accessibility: by range in text fields and text areas, by text marker in
+  WebKit editors (Mail's compose, Safari), whose string-by-range counts
+  differently. It runs on the reader's queue; the paste waits at most 80 ms
+  for it (measured: 5 to 6 ms once the app has been read before, 50 to
+  100 ms the first time a process reads an app; the capture at the start of
+  recording is that first time). Then:
+  - a leading space after a letter, a digit, an inline object (U+FFFC, a
+    mention) or closing punctuation (`. , ! ? ; : ) ] } ” ’ … %`, and a
+    straight quote that closes a quotation), unless the text starts with a
+    space or punctuation that attaches ("Thanks" + "I'll be there." types
+    "Thanks I'll be there.");
+  - in the middle of a sentence (the last thing before the cursor, spaces
+    aside, is a word or a comma) the first word goes to lower case, except
+    "I" and its contractions, acronyms and words with capitals inside or
+    digits, the Dictionary's words, the names found on screen for that
+    dictation, and names in the text itself by Apple's on-device tagger
+    (`NLTagger`, `PasteNames`: "Sarah" stays "Sarah"). Text of several lines
+    is a message of its own and keeps its capital;
+  - a trailing space only before a word (or an opening bracket or quote),
+    never before a space or punctuation; at the end of the field, as before,
+    a space after a sentence ending in ".", "!" or "?".
+  When the field cannot be read (the setting is off, a terminal, an app
+  without Accessibility text, a secure field, past the 80 ms), the text is
+  typed exactly as before: as dictated, with that space after ".", "!" or "?".
+- **Lists where the app renders them.** For the apps in
+  `AppKindTable.richPaste` (Slack, Notion, Linear, Mail and the browsers),
+  a text with "- " or "• " lines or blank-line paragraphs also goes on the
+  pasteboard as HTML (`RichPaste`: `<ul><li>`, `<p>`, `<br>`, escaped, no
+  styles, so the app's own font applies), next to the plain string. Rich
+  editors take the HTML and make a real list; plain text boxes, including a
+  browser's textarea, take the plain string. Only when the text starts its
+  own line: pasted after other text on the line, the first block would run
+  into it, so then plain text only. "@Name" stays plain text.
+- **Terminals get one line** (`AppKindTable.isTerminal`, `TerminalPaste`):
+  every line break and the spaces around it become one space, so a shell
+  without bracketed paste never runs half a dictation. Terminals are never
+  read for joining (their cursor is the shell's, not Accessibility's).
 - The paste waits until the dictation key is physically released. Pasting
   while fn or another modifier is still down would send a different shortcut.
 - **A result is typed only into the app that was in front when its recording
@@ -1011,7 +1054,23 @@ Jot types by putting the text on the clipboard and sending ⌘V.
   only) read as "the key was let go" and ended the next dictation's hold.
 
 "Paste last dictation" (UserDefaults `copy_again_shortcut`) goes through the
-same line and the same checks.
+same line and the same checks, and is shaped for where it lands the same way.
+
+**Get my words back** (`UndoRecovery`, pure and tested). Each dictation
+carries its rule-cleaned text (what Jot types with Polish off: the rules, the
+replacements and Style, without the rewrite) when Polish changed it. Jot's
+event tap notes ⌘Z from the keyboard (only noted, never consumed). If ⌘Z
+reaches the app of a polished paste within 60 s of it, "Paste last
+dictation" within 60 s of the ⌘Z types the rule-cleaned text instead, once;
+otherwise it types the last text as always.
+
+**"Press enter" waits 200 ms after ⌘V** (`pressEnterAfterPasteDelay`). In
+Chrome, a page that handles Return like Slack (sends whatever is in the field)
+saw the whole pasted text every time even with no wait, in a textarea and in
+a rich editor with HTML paste, so the old 80 ms was enough there. Electron
+apps' own composers (Slack's) could not be measured without sending a
+message; 200 ms is a margin for one that handles paste a moment late, and no
+one notices 120 ms more before a send.
 
 ## History and retention
 
@@ -1468,7 +1527,7 @@ These hold for every build. Each can be checked.
 | No libraries outside the system | `otool -L build/Jot.app/Contents/MacOS/Jot` lists only `/System/Library/` and `/usr/lib/` (`Tools/package.sh` fails a release otherwise). |
 | Only audio input is entitled | `codesign -d --entitlements - build/Jot.app` shows `com.apple.security.device.audio-input` and nothing else. |
 | Only two permissions asked for | `Info.plist` has exactly two usage strings, `NSMicrophoneUsageDescription` and `NSAccessibilityUsageDescription`. There is no Screen Recording code: `rg 'ScreenCaptureKit\|CGPreflightScreenCaptureAccess' Sources JotUI` finds nothing. Full Disk Access is never asked for; the user may grant it for "Your texting style" only, and Jot then reads only `~/Library/Messages/chat.db`, only sent rows, only after a click (`rg 'Library/Messages' Sources` finds `MessagesDatabase` alone). |
-| What is read from the target app | Its name and bundle identifier (`NSWorkspace.shared.frontmostApplication`, no permission). With "Use what's on screen" on (the default; UserDefaults `use_screen_context`), also the focused window's title and text and the focused field's text near the cursor and selection, through Accessibility only, when recording starts, within 80 ms, all in `Sources/ScreenContext/` (`rg 'AXUIElement' Sources` finds nothing else). Never Jot's own windows, password managers (`ScreenContextPolicy.deniedBundleIdentifiers`) or a secure field (nothing at all when one is focused). It lives in memory for one dictation: no history column, log line or event carries it (logs and acceptance events give its size and time only). |
+| What is read from the target app | Its name and bundle identifier (`NSWorkspace.shared.frontmostApplication`, no permission). With "Use what's on screen" on (the default; UserDefaults `use_screen_context`), also the focused window's title and text and the focused field's text near the cursor and selection, through Accessibility only, when recording starts, within 80 ms, and right before each paste the 8 characters before the cursor and 2 after it (`readCursorEdges`), all in `Sources/ScreenContext/` (`rg 'AXUIElement' Sources` finds nothing else). Never Jot's own windows, password managers (`ScreenContextPolicy.deniedBundleIdentifiers`) or a secure field (nothing at all when one is focused). It lives in memory for one dictation: no history column, log line or event carries it (logs and acceptance events give its size and time only). |
 | No dictated text in logs | Log lines carry timings, states and device names, never dictated text: `rg 'os_log' Sources`. |
 | Data stays in the user folder | History, audio and settings live under `~/Library/Application Support/Jot/` and the app's preferences. While recording, an `is-recording` file holding the start time exists in that folder, so other local tools can tell dictation is in progress (`AppState.recordingStateFlagURL()`). The texting style is `Style/style.json` in that folder (0700/0600), deleted with the folder by "Forget my style". |
 

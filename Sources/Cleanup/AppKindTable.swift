@@ -70,6 +70,29 @@ enum AppKindTable {
         return terminals.contains { $0.lowercased() == identifier }
     }
 
+    /// Apps whose fields render a rich paste: a dictation with lists or
+    /// paragraphs also goes on the pasteboard as HTML (`RichPaste`), so "- "
+    /// lines become a real list. A browser's plain text box still takes the
+    /// plain text; its rich editors (Gmail's compose, say) take the HTML.
+    static let richPaste: [String] = [
+        "com.tinyspeck.slackmacgap",               // Slack
+        "notion.id",                               // Notion
+        "com.linear",                              // Linear
+        "com.apple.mail",                          // Mail
+        "com.google.Chrome",                       // Chrome
+        "com.google.Chrome.canary",
+        "com.apple.Safari",                        // Safari
+        "company.thebrowser.Browser",              // Arc
+        "com.brave.Browser",                       // Brave
+        "com.microsoft.edgemac",                   // Edge
+        "org.mozilla.firefox",                     // Firefox
+    ]
+
+    static func rendersRichPaste(_ identifier: String?) -> Bool {
+        guard let identifier = identifier?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return richPaste.contains { $0.lowercased() == identifier }
+    }
+
     private static let lookup: [String: AppKind] = {
         var map: [String: AppKind] = [:]
         for (kind, identifiers) in entries {
