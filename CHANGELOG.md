@@ -70,9 +70,11 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 - Optional, on the Writing page: "Learn my texting style" reads the messages you
   sent in Messages, once and on this Mac, and learns how you text (capitals,
   full stops, abbreviations such as "rn", your emoji, how long your messages
-  are). Dictations into messaging apps then follow it: Polish sees a few of
-  your own messages, and fixed rules apply your habits ("rn", "dont", a
-  lower-case "i", no final full stop) after Style, with Polish on or off.
+  are). Dictations into messaging apps then follow it: fixed rules apply
+  your formatting habits ("dont", a lower-case "i", no final full stop, no
+  commas) after Style, with Polish on or off. Words you said are never
+  swapped for your slang ("you" stays "you"); your abbreviations and a few
+  of your own messages are used only for replies you ask Jott to write.
   Your replacements and Dictionary words are never changed by it.
 - Jott keeps only a short summary and a few hundred of your own short messages
   as examples, in `Application Support/Jott/Style/`; messages with money,
@@ -103,6 +105,14 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
 ### Polish
 
+- Say "one, … two, … three" (or "first … second", "number one", "bullet
+  point") and Polish writes a numbered or bulleted list. Jott finds the list
+  itself, tells the model how many items, and writes the list by code if the
+  model doesn't.
+- Your earlier texts in an app now give Polish only the names and terms you
+  typed there, for spelling. Whole texts were copied: their format (prose
+  over a spoken list) and, in messages, your slang.
+
 - An optional step after the rules: Polish lets an AI model that runs on the
   Mac (Gemma 4 E4B through llama.cpp, in the app's own process) write what
   you meant to type. Settings > Polish: Off, On or Max (Gemma 4 12B, on Macs
@@ -113,13 +123,11 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
   dictation: the app and the kind of place it is (a text to a friend, work
   chat, an email, a prompt for an AI or code, a document), what is on screen
   there (the window's title, names, the conversation, the field's draft),
-  the few texts you dictated into that app before that are most like this
-  one (from History, picked by on-device sentence similarity, never codes,
-  links or money), and your Dictionary. It fixes misheard names and words
-  from that context, drops fillers ("like", "you know", "I mean"…) and false
-  starts, applies your corrections, and punctuates, paragraphs and lists the
-  way the place calls for, in your words. For messaging apps with a learned
-  texting style, your own messages are shown instead.
+  the names and terms you dictated into that app before (from History,
+  never codes, links or money), and your Dictionary. It fixes misheard names
+  and words from that context, drops fillers ("like", "you know", "I
+  mean"…) and false starts, applies your corrections, and punctuates,
+  paragraphs and lists the way the place calls for, in your words.
 - Its reply is typed unless it is broken: empty, an answer to what you said
   instead of your text, far longer or shorter than what you said, or a
   Dictionary replacement changed. Then the rule-cleaned text is typed.

@@ -54,8 +54,11 @@ A change that breaks one of these is wrong, however small.
   deterministic, tested and always applied. The optional Polish step
   (`Sources/Polish/`, Gemma 4 through llama.cpp in-process) gets Whisper's
   text (spoken emoji and replacements applied, `PolishStep.modelInput`; the
-  rules' punctuation anchored it) and the context (the app, what is on screen, the user's
-  past texts in that app) and writes what the user meant to type. Its reply
+  rules' punctuation anchored it) and the context (the app, the names and
+  terms typed there before, what is on screen, a code-written note about a
+  spoken list) and writes what the user meant to type. The user's own
+  sentences are shown only when they ask for a message, as a reference for
+  its tone: shown with ordinary dictation, the model copied them. Its reply
   is typed as written (less markup and any dash the user did not dictate,
   `PolishStep.plainPunctuation`) unless `PolishGuard` finds it broken (empty, an answer
   instead of a rewrite, runaway length, a Dictionary replacement lost); on
@@ -70,7 +73,10 @@ A change that breaks one of these is wrong, however small.
   with confidence replaces that one part of the user's Style (capitals,
   final full stop, commas), and after Style `PersonalStyleSwitches` applies
   the user's measured spellings (`StyleStep`); both are fixed code and
-  leave replacements' text and Dictionary words alone.
+  leave replacements' text and Dictionary words alone. The model gets one
+  register line, never the user's slang or a length. Never swap a word the
+  user said for another (abbreviations apply only to a message Polish
+  wrote on request).
 - **No account, key or server.**
 - **No user content in logs, tests or fixtures.** No real audio, transcripts,
   clipboard contents or screenshots. Log timings and states, never text.
@@ -132,8 +138,9 @@ for the run.
 - `Sources/Cleanup/`: `RuleCleanup`, `Replacements`, `StyleRules`,
   `StyleStep` (Style, then the texting style's switches), `AppKindTable`.
 - `Sources/Polish/`: the optional Polish step. Pure and tested: `PolishText`,
-  `PolishGuard`, `PolishPrompt` (the brief, the examples, the context block),
-  `PolishPastWriting` (the user's past texts in the same app, from History),
+  `PolishGuard`, `PolishPrompt` (the brief, the examples, the context's sections),
+  `PolishPastWriting` (names and terms from the user's past texts in the same
+  app, and a reference for a requested message), `PolishLists` (spoken lists),
   `PolishStep`, `PolishProfiles`, `PolishSettings`, `GPUGate`. App only: `PolishLlama`
   (llama.cpp; the only file importing `CLlama`) and
   `PolishService` (the engine queue, the setting, the download through the
