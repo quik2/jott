@@ -656,7 +656,7 @@ Markdown and HTML are removed unless the dictation had them
 replaced unless one was dictated or is in a Dictionary entry
 (`PolishStep.plainPunctuation`): the models write them (Max 7 times and E4B
 twice in 80 of a tester's dictations; the reference app never, and the
-owner never types one), and no line in a brief can promise they stop.
+tester never types one), and no line in a brief can promise they stop.
 Between digits a dash becomes a hyphen ("6-8"), at a line's start a list
 dash, at the end nothing, before a new sentence a full stop and otherwise
 a comma, the words untouched. In personal and work messages a semicolon
@@ -1007,7 +1007,7 @@ and Mail show exactly the text. None of this was tried in the real apps.
 2026). Rebuilt held-out set (a tester's 200 most recent dictations of 12
 words or more from the reference app's history, its typed text as the
 target, its screen context, no past writing), a texting slice (128 of the
-owner's dictations into Messages and Telegram, with his learned style), the
+tester's dictations into Messages and Telegram, with that learned style), the
 blind set (80 dictations a tester's judges compared) and `make site-check`
 (12 demos and 7 traps: a texter's comma and capital, a list, a dash, a
 retraction, an unknown name, a field ending mid-sentence). Before is the
