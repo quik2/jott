@@ -36,7 +36,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // About links; only ever called on a click.
         openURL: { url in NSWorkspace.shared.open(url) },
         updates: updates,
-        polish: polish)
+        polish: polish,
+        runsFromDiskImage: AppDelegate.runsFromDiskImage())
 
     private var mainWindow: JotMainWindowController?
     private var setupWindow: JotSetupWindowController?
@@ -111,10 +112,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             closeSettings: { [weak self] in self?.mainWindow?.state.closeSettings() })))
         #endif
 
-        PersonalStyleController.shared.showStylePage = { [weak self] in self?.showMainWindow(section: .writing) }
+        PersonalStyleController.shared.showStylePage = { [weak self] in self?.showTextingStyle() }
 
         if !appState.hasCompletedSetup {
             showSetupWindow()
+            // Back from System Settings' "Quit & Reopen" (or "Restart Jott")
+            // while allowing Full Disk Access in setup: carry on there.
+            PersonalStyleController.shared.resumeAtLaunch()
         } else {
             appState.startHotkeyMonitoring()
             appState.startAccessibilityPolling()
@@ -177,6 +181,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
+    /// Where the texting style lives: the Writing page, or setup's "Make it
+    /// yours" while setup is open (Full Disk Access arrived, or Jott was
+    /// reopened for it mid-setup). Setup comes back in front of System
+    /// Settings; after a reopen it skips to that step once both permissions
+    /// are in place.
+    private func showTextingStyle() {
+        if let setupWindow, setupWindow.window?.isVisible == true {
+            permissions.refresh()
+            if setupWindow.state.step < .makeItYours,
+               permissions.microphone == .granted, permissions.accessibility == .granted {
+                setupWindow.state.step = .makeItYours
+            }
+            setupWindow.show()
+        } else {
+            showMainWindow(section: .writing)
+        }
+    }
+
     // MARK: - Setup
 
     @objc private func handleShowSetup() {
@@ -221,6 +243,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate {
+    /// Opened straight from the disk image (`JotInstallLocation`).
+    nonisolated static func runsFromDiskImage() -> Bool {
+        let url = Bundle.main.bundleURL
+        let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        return JotInstallLocation.runsFromDiskImage(bundlePath: url.path, volumeIsReadOnly: readOnly)
+    }
+
     /// Moves Jot's data folder to Jott's (see `dataMigration`). After a move,
     /// an "Open at login" that was on is registered again, so the login item
     /// points at this copy rather than the old app.

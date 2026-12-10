@@ -451,3 +451,16 @@ enum JotPolishMapping {
         }
     }
 }
+
+// MARK: - Where Jott runs from
+
+enum JotInstallLocation {
+    /// True for a copy opened straight from the disk image: on a read-only
+    /// volume, or moved by macOS into App Translocation (what Gatekeeper
+    /// does to a downloaded app opened where it was downloaded). Such a
+    /// copy goes away when the image is ejected, with its permissions. A
+    /// copy kept on a writable external drive is left alone.
+    static func runsFromDiskImage(bundlePath: String, volumeIsReadOnly: Bool) -> Bool {
+        volumeIsReadOnly || bundlePath.contains("/AppTranslocation/")
+    }
+}

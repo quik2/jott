@@ -37,6 +37,7 @@
 #   --playful                                 turn on the playful extras (off by default)
 #   --expand-original                         expand the newest entry that has an original (ORIGINAL shows)
 #   --expand-screen                           expand the entry with names "From screen"
+#   --from-dmg                                setup's Welcome as when opened from the disk image
 #   --paste-last                              Settings > General: "Paste last dictation" already set (⌃⌥V)
 #   --accent NAME|#RRGGBB                     accent colour (a preset name, or any colour)
 #   --window-appearance system|light|dark     the Appearance setting (window only)

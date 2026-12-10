@@ -18,6 +18,20 @@ enum JotBridgeTests {
         testEngineStatus()
         testCredits()
         testHallucinationFilter()
+        testInstallLocation()
+    }
+
+    // MARK: Install location
+
+    private static func testInstallLocation() {
+        TestSupport.expect(JotInstallLocation.runsFromDiskImage(bundlePath: "/Volumes/Jott 1.0/Jott.app", volumeIsReadOnly: true),
+                           "the disk image")
+        TestSupport.expect(JotInstallLocation.runsFromDiskImage(
+            bundlePath: "/private/var/folders/x/AppTranslocation/1234/d/Jott.app", volumeIsReadOnly: false), "translocated")
+        TestSupport.expect(!JotInstallLocation.runsFromDiskImage(bundlePath: "/Applications/Jott.app", volumeIsReadOnly: false),
+                           "Applications")
+        TestSupport.expect(!JotInstallLocation.runsFromDiskImage(bundlePath: "/Volumes/External/Jott.app", volumeIsReadOnly: false),
+                           "a writable external drive")
     }
 
     // MARK: History

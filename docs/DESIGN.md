@@ -1498,12 +1498,24 @@ rarely used rows go behind `JotSettingsAdvanced`.
 
 **Setup** (`JotUI/Setup/`) is six steps: Welcome, Microphone, Accessibility
 (which says it lets Jott type into other apps and read the text around the
-cursor), Try it, Make it yours, Done. Make it yours offers the features that
-are not needed to dictate, each optional and in one card: learn the texting
-style (the same Full Disk Access flow), "Use what's on screen" (on), Polish's
-model when it is not on the Mac yet (with its size), and a one-line tip that
-the pill can be dragged. Continue is always there; Done keeps "Open at login".
-Every new feature that needs the user's say gets a row here.
+cursor), Try it, Make it yours, Done. Steps move on by themselves where they
+can: Microphone once it has heard the user, Accessibility once it is allowed.
+While a step waits on System Settings (Accessibility, a denied microphone, Full
+Disk Access) it keeps checking and brings the setup window back in front when
+access arrives. Opened straight from the disk image
+(`JotInstallLocation`), Welcome says to quit, drag Jott to Applications and
+open it there, since permissions and updates would not follow that copy. Try
+it offers "No fn key? Use Right ⌥ instead." (and back) for keyboards without
+fn. Make it yours offers the features that are not needed to dictate, each
+optional and in one card: Polish's model when it is not on the Mac yet (its
+size, and that it downloads in the background while Jott works), "Use what's
+on screen" (on), and the texting style last (its Learn goes straight to System
+Settings when Full Disk Access is missing; the row already says it needs it),
+then a one-line tip that the pill can be dragged. If System Settings' "Quit &
+Reopen" restarts Jott mid-setup, setup opens again at Make it yours and the
+texting style carries on learning. Continue is always there; Done keeps "Open
+at login", and mentions "respond" only when Polish's model is here or
+downloading. Every new feature that needs the user's say gets a row here.
 
 **Opening Settings never touches the microphone.** Opening a Bluetooth
 headset's microphone, even only to meter it, switches the headset to call
