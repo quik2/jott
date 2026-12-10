@@ -64,6 +64,10 @@ enum PolishLists {
                                    "eighth": 8, "ninth": 9, "tenth": 10, "firstly": 1, "secondly": 2, "thirdly": 3]
     /// Words after which a marker starts a clause.
     private static let joiners: Set<String> = ["and", "then", "number", "also", "plus", "next"]
+    /// Words that make "bullet point" a thing talked about, not a marker
+    /// ("half of the second line on the bullet point").
+    private static let determiners: Set<String> = ["the", "a", "this", "that", "each", "every", "one", "my", "your",
+                                                   "these", "those", "first", "second", "last", "next", "of"]
     /// Words that announce a list ("three things: one …").
     private static let announcers: Set<String> = [
         "things", "items", "points", "notes", "questions", "reasons", "steps", "ideas", "options", "list", "issues",
@@ -90,9 +94,13 @@ enum PolishLists {
             let afterPunctuation = index == 0 || token.before.rangeOfCharacter(from: clauseMarks) != nil
             let ownComma = token.after.hasPrefix(",") || token.after.hasPrefix(":") || token.after.hasPrefix(".")
                 || token.after.hasPrefix(")")
-            let afterNumber = previous == "number"
+            let afterNumber = previous == "number" || previous == "step"
             let bulletPoint = family == .bullet && index + 1 < tokens.count && tokens[index + 1].lower.hasPrefix("point")
-            let starts = afterPunctuation || ownComma || afterNumber || bulletPoint
+                && !(previous.map { determiners.contains($0) } ?? false)
+            // A marker's own comma makes it a strong marker, never a clause
+            // start by itself: "stop calling them chunk one, chunk two" is
+            // not a list.
+            let starts = afterPunctuation || afterNumber || bulletPoint
                 || previous.map { joiners.contains($0) || announcers.contains($0) } == true
             candidates.append((index, value, starts, ownComma || afterNumber || bulletPoint))
         }
@@ -118,10 +126,10 @@ enum PolishLists {
         guard chain.count >= 2, let last = chain.last, wordsBetween(last.index, tokens.count, family, tokens) > 0 else {
             return nil
         }
-        // "one … two" happens in speech by chance; two cardinals make a list
-        // only when both are said as markers ("One, …", "number two") or two
-        // were announced.
-        if family == .cardinal, chain.count == 2, !chain.allSatisfy(\.strong),
+        // "one … two" and "first of all … second of all" happen in speech by
+        // chance; two markers make a list only when both are said as markers
+        // ("One, …", "number two", "Second, …") or two were announced.
+        if family != .bullet, chain.count == 2, !chain.allSatisfy(\.strong),
            announced(before: chain[0].index, tokens) != 2 { return nil }
         return chain.map { marker in
             var range = tokens[marker.index].range
@@ -146,7 +154,7 @@ enum PolishLists {
     private static func wordsBetween(_ from: Int, _ to: Int, _ family: Family, _ tokens: [Token]) -> Int {
         var count = max(0, to - from - 1)
         if family == .bullet, from + 1 < tokens.count, tokens[from + 1].lower.hasPrefix("point") { count -= 1 }
-        if to < tokens.count, tokens[to - 1].lower == "number", to - 1 > from { count -= 1 }
+        if to < tokens.count, ["number", "step"].contains(tokens[to - 1].lower), to - 1 > from { count -= 1 }
         return max(0, count)
     }
 

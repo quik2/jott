@@ -81,6 +81,8 @@ struct PolishEvalMain {
         let never: [String]?
         /// The result must start with a capital letter.
         let capital: Bool?
+        /// The kind of case, for the per-category counts (the cases suite).
+        let category: String?
 
         var isAcceptance: Bool { must != nil || must_not != nil || must_ci != nil || never != nil || capital != nil }
         /// Asked for a message ("respond"): a row with a conversation, or the reply set's.
@@ -89,7 +91,7 @@ struct PolishEvalMain {
 
         enum CodingKeys: String, CodingKey {
             case id, raw, instruction, target, reply, app, screen, history, past, writing, style
-            case must, must_not, must_ci, never, capital, request
+            case must, must_not, must_ci, never, capital, request, category
         }
 
         init(from decoder: Decoder) throws {
@@ -111,6 +113,7 @@ struct PolishEvalMain {
             never = try c.decodeIfPresent([String].self, forKey: .never)
             capital = try c.decodeIfPresent(Bool.self, forKey: .capital)
             request = try c.decodeIfPresent(Bool.self, forKey: .request)
+            category = try c.decodeIfPresent(String.self, forKey: .category)
         }
 
         /// The conversation as Jott's reader gives it for Messages.
@@ -242,6 +245,8 @@ struct PolishEvalMain {
         var wordsChanged = 0, inputWordCount = 0, rowsWithPast = 0, rowsWithScreen = 0
         var listRows = 0, listsAsked = 0, listsRetried = 0, listsByCode = 0
         var accepted = 0, acceptanceRows = 0
+        var byCategory: [String: (passed: Int, rows: Int)] = [:]
+        var falseCompose: [String] = []
         let glossaryWords = Set(glossary.flatMap(PolishText.words))
         for (index, row) in rows.enumerated() {
             let id = row.id ?? String(index)
@@ -332,7 +337,7 @@ struct PolishEvalMain {
                 let seconds = deadlineScale.map { $0 * PolishStep.deadline(words: words, large: flags.contains("--large")) }
                 let deadline = seconds.map { started + $0 }
                 // As the app: a short dictation may be a request for a message, with its own budget.
-                let composeSeconds = PolishStep.composes(in: kind) && pieces.count == 1
+                let composeSeconds = composing && pieces.count == 1
                     ? deadlineScale.flatMap { scale in PolishStep.composeDeadline(words: words, large: flags.contains("--large")).map { $0 * scale } }
                     : nil
                 context.format = list.map { PolishLists.note($0) } ?? ""
@@ -425,10 +430,23 @@ struct PolishEvalMain {
             wordsChanged += PolishMetrics.editOps(PolishText.words(result.text), before).distance
             inputWordCount += before.count
 
+            // The worst failure: a dictation typed as a message Polish wrote (or as nothing).
+            if !row.isRequest {
+                switch result.outcome {
+                case .composed, .notComposed: falseCompose.append(id)
+                default: break
+                }
+            }
             if row.isAcceptance {
                 let problems = acceptance(result.text, row)
                 acceptanceRows += 1
                 if problems.isEmpty { accepted += 1 }
+                if let category = row.category {
+                    var entry = byCategory[category] ?? (0, 0)
+                    entry.rows += 1
+                    if problems.isEmpty { entry.passed += 1 }
+                    byCategory[category] = entry
+                }
                 print("\(problems.isEmpty ? "PASS" : "FAIL") \(id)\(problems.isEmpty ? "" : ": " + problems.joined(separator: ", "))")
             }
             if flags.contains("--show") {
@@ -446,7 +464,7 @@ struct PolishEvalMain {
                     "id": id, "input": input, "reply": reply, "final": result.text, "target": target,
                     "outcome": PolishStep.summary(result.outcome, milliseconds: milliseconds), "ms": milliseconds,
                     "flags": rowFlags, "past": context.reference.count, "terms": context.terms.count,
-                    "list": list?.count ?? 0,
+                    "list": list?.count ?? 0, "category": row.category ?? "",
                     "prefillMs": rowPrefill, "generateMs": rowGenerate, "replyTokens": rowTokens,
                     "drafted": rowDrafted, "accepted": rowAccepted,
                 ]
@@ -457,6 +475,11 @@ struct PolishEvalMain {
             }
         }
         if acceptanceRows > 0 { print("acceptance: \(accepted) of \(acceptanceRows) passed") }
+        for (category, entry) in byCategory.sorted(by: { $0.key < $1.key }) {
+            print("category \(category): \(entry.passed) of \(entry.rows)")
+        }
+        print("false compose (a dictation typed as a written message, or as nothing): \(falseCompose.count)"
+              + (falseCompose.isEmpty ? "" : " (\(falseCompose.joined(separator: ", ")))"))
         if listRows > 0 {
             print("spoken lists: \(listRows) rows; asked again \(listsRetried); written by code \(listsByCode) of \(listsAsked) polished")
         }
