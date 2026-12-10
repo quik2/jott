@@ -9,7 +9,7 @@ import FoundationModels
 ///
 ///   PolishEval --model <gguf> [--draft <gguf>] --input <jsonl> [--glossary <file>]
 ///              [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N]
-///              [--no-screen] [--no-past] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B]
+///              [--no-screen] [--no-past] [--no-terms] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B]
 ///              [--no-lead] [--deadline F [--large]] [--template chatml] [--style <style.json>]
 ///              [--rules-input] [--show]
 ///   PolishEval --apple --input <jsonl> ...    (Apple's on-device model, for comparison)
@@ -19,15 +19,19 @@ import FoundationModels
 /// {"app", "title", "names", "conversation", "draft", "selection"}, "past":
 /// [earlier texts typed into the same app, newest first]}. Every field but
 /// "raw" may be missing. The context is built as the app builds it: the
-/// profile's setting, the screen hint, and the past texts most like the
-/// dictation (`PastWriting`, with the on-device sentence embedding).
+/// profile's setting, the names and terms in the past texts
+/// (`PastWriting.terms`), the screen hint, for a request for a message the
+/// past texts most like it (`PastWriting`, with the on-device sentence
+/// embedding), and the note about a spoken list, with its second try and
+/// the list written by code (`PolishLists`).
 /// After Polish the row goes through `StyleStep` as in the app: the Style
 /// for the kind of app ("writing": "formal", "casual" or "veryCasual";
 /// Formal by default) and, for personal messages with a texting style, its
 /// switches. A row's texting style is "style": a path to a style file (the
 /// app's `style.json`, or a bare profile), relative to the input file;
 /// `--style` gives every personal-messages row without one the same file.
-/// With a style, Polish sees its sentence and examples instead of "past".
+/// With a style, Polish sees its register line, and for a request for a
+/// message its examples instead of "past".
 /// The model is given Whisper's text with the spoken emoji applied, as in
 /// the app; `--rules-input` gives it the rules' text instead (the rules'
 /// text is what a refusal types either way).
@@ -144,7 +148,8 @@ struct PolishEvalMain {
         var flags: Set<String> = []
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
-            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--rules-input", "--no-lookup", "--no-lead", "--large"].contains(argument) {
+            if ["--show", "--no-draft", "--no-screen", "--no-past", "--no-terms", "--apple", "--rules-input", "--no-lookup", "--no-lead",
+                "--large"].contains(argument) {
                 flags.insert(argument)
                 continue
             }
@@ -235,6 +240,7 @@ struct PolishEvalMain {
         var contextMs: [Double] = []
         var stats = PolishLlama.Stats()
         var wordsChanged = 0, inputWordCount = 0, rowsWithPast = 0, rowsWithScreen = 0
+        var listRows = 0, listsAsked = 0, listsRetried = 0, listsByCode = 0
         var accepted = 0, acceptanceRows = 0
         let glossaryWords = Set(glossary.flatMap(PolishText.words))
         for (index, row) in rows.enumerated() {
@@ -249,7 +255,9 @@ struct PolishEvalMain {
             let kind = AppKindTable.kind(forBundleIdentifier: row.app)
             let style = PersonalStyleHints.messagingKinds.contains(kind)
                 ? (profile(row.style, relative: true) ?? defaultStyle) : nil
-            let hint = PersonalStyleHints.hint(for: kind, dictation: input, profile: style, embedder: embedder)
+            // As the app: messages the user sent before only for what may be a request for one.
+            let composing = PolishStep.mayCompose(in: kind, input)
+            let hint = PersonalStyleHints.hint(for: kind, dictation: composing ? input : "", profile: style, embedder: embedder)
             let profileID = PolishProfiles.id(forBundleIdentifier: row.app)
             let profile = PolishProfiles.profile(forBundleIdentifier: row.app)
 
@@ -276,26 +284,29 @@ struct PolishEvalMain {
                     rowsWithScreen += 1
                 }
             }
-            if let hint {
-                context.writerNote = hint.description
-                context.ownWriting = hint.examples
-                rowsWithPast += 1
-            } else if !flags.contains("--no-past"), let past = row.past, !past.isEmpty {
-                let candidates = past.prefix(PastWriting.maxCandidates).enumerated()
+            context.register = hint?.register ?? ""
+            let past = flags.contains("--no-past") ? [] : Array((row.past ?? []).prefix(PastWriting.maxCandidates))
+            if !flags.contains("--no-terms") { context.terms = PastWriting.terms(in: past, excluding: glossary) }
+            if composing, let hint {
+                context.reference = hint.examples
+            } else if composing, !past.isEmpty {
+                let candidates = past.enumerated()
                     .map { PastWriting.Candidate(id: "\(id)-\($0.offset)-\($0.element.count)", text: $0.element) }
                 pastLibrary.warm(Array(candidates))
                 let queryStart = DispatchTime.now()
-                context.ownWriting = pastLibrary.examples(for: input, from: Array(candidates))
+                context.reference = pastLibrary.examples(for: input, from: Array(candidates))
                 contextMs.append(DictationTimings.milliseconds(since: queryStart))
-                if !context.ownWriting.isEmpty { rowsWithPast += 1 }
             }
+            if !context.reference.isEmpty || !context.terms.isEmpty { rowsWithPast += 1 }
+            let list = PolishLists.forTranscript(input)
+            if list != nil { listRows += 1 }
 
-            // As in the app, the start of the request (the context but the
-            // texts picked for being like the dictation) is processed while
-            // the user speaks, before Polish's time starts.
+            // As in the app, the start of the request (the context but what
+            // is picked for the dictation) is processed while the user
+            // speaks, before Polish's time starts.
             if let llama, !flags.contains("--no-lead"), !input.isEmpty {
                 var known = context
-                known.ownWriting = []
+                known.reference = []
                 do { try llama.prepare(template(PolishPrompt.lead(known), chatML: chatML)) } catch { fail("prepare failed: \(error)") }
             }
             let started = DispatchTime.now()
@@ -324,6 +335,7 @@ struct PolishEvalMain {
                 let composeSeconds = PolishStep.composes(in: kind) && pieces.count == 1
                     ? deadlineScale.flatMap { scale in PolishStep.composeDeadline(words: words, large: flags.contains("--large")).map { $0 * scale } }
                     : nil
+                context.format = list.map { PolishLists.note($0) } ?? ""
                 for piece in pieces {
                     do {
                         let reply = try llama.reply(
@@ -345,6 +357,20 @@ struct PolishEvalMain {
                 }
                 if replies.isEmpty, deadline != nil, !failed { late += 1 }
                 else if replies.count < pieces.count, !failed { partly += 1; replies += pieces.dropFirst(replies.count) }
+                // As the app: a reply without the spoken list is asked for once more.
+                if let list, replies.count == 1, let first = rawReplies.first, PolishLists.needsAnotherTry(list, reply: first),
+                   deadline.map({ DispatchTime.now() < $0 }) ?? true {
+                    listsRetried += 1
+                    var again = context
+                    again.format = PolishLists.note(list, again: true)
+                    if let second = try? llama.reply(to: template(PolishPrompt.request(input, context: again), chatML: chatML),
+                                                     maxTokens: PolishPrompt.maxReplyTokens(for: input), deadline: deadline,
+                                                     composeDeadline: nil, onComposing: {}, stats: &stats),
+                       !PolishLists.needsAnotherTry(list, reply: second) {
+                        rawReplies = [second]
+                        replies = [PolishPrompt.cleanedReply(second)]
+                    }
+                }
             }
             let reply = rescoring ? replies[0] : PolishPrompt.joinReplies(pieces: pieces, replies: replies)
             let composes = PolishStep.composes(in: kind)
@@ -355,7 +381,11 @@ struct PolishEvalMain {
                 ? PolishStep.withoutReply(.late, ruled: ruledOutput, composing: composingLate, composes: composes)
                 : PolishStep.finish(input: input, reply: reply, protectedTexts: [], inputProtected: [],
                                     keepsCode: profile.showsCode, dictionary: glossary, chat: PolishStep.isChat(kind),
-                                    composes: composes, fallback: ruledOutput)
+                                    composes: composes, fallback: ruledOutput, list: list)
+            if let list, PolishPrompt.composedMessage(reply) == nil, polished.outcome == .polished {
+                listsAsked += 1
+                if !PolishLists.isWritten(list, in: PolishPrompt.cleanedReply(reply)) { listsByCode += 1 }
+            }
             // A refusal types the rules' text, whatever the model was given; a
             // message that could not be written types nothing.
             let typed: String
@@ -365,7 +395,7 @@ struct PolishEvalMain {
             }
             let styled = StyleStep.apply(ReplacementRules.Output(text: typed, protected: []), kind: kind,
                                          chosen: row.writing.flatMap(DictationStyle.init(rawValue:)) ?? .formal,
-                                         hint: hint, dictionary: glossary)
+                                         hint: hint, dictionary: glossary, composed: polished.outcome == .composed)
             let result = PolishStep.Result(text: styled.text, outcome: polished.outcome, protected: [])
             let milliseconds = DictationTimings.milliseconds(since: started)
             let words = PolishText.words(row.raw).count
@@ -408,13 +438,15 @@ struct PolishEvalMain {
                 print("in:     \(input)\nreply:  \(reply)\nfinal:  \(result.text)\ntarget: \(target)")
                 let raw = rawReplies.joined(separator: " ")
                 if !rawReplies.isEmpty, raw != reply { print("raw:    \(raw.debugDescription)") }
-                if hint != nil { print("style:  \(styled.note); examples: \(context.ownWriting.joined(separator: " | "))") }
+                if hint != nil { print("style:  \(styled.note); reference: \(context.reference.joined(separator: " | "))") }
+                if !context.terms.isEmpty { print("terms:  \(context.terms.joined(separator: ", "))") }
             }
             if let output {
                 let record: [String: Any] = [
                     "id": id, "input": input, "reply": reply, "final": result.text, "target": target,
                     "outcome": PolishStep.summary(result.outcome, milliseconds: milliseconds), "ms": milliseconds,
-                    "flags": rowFlags, "past": context.ownWriting.count,
+                    "flags": rowFlags, "past": context.reference.count, "terms": context.terms.count,
+                    "list": list?.count ?? 0,
                     "prefillMs": rowPrefill, "generateMs": rowGenerate, "replyTokens": rowTokens,
                     "drafted": rowDrafted, "accepted": rowAccepted,
                 ]
@@ -425,6 +457,9 @@ struct PolishEvalMain {
             }
         }
         if acceptanceRows > 0 { print("acceptance: \(accepted) of \(acceptanceRows) passed") }
+        if listRows > 0 {
+            print("spoken lists: \(listRows) rows; asked again \(listsRetried); written by code \(listsByCode) of \(listsAsked) polished")
+        }
         if deadlineScale != nil {
             print(String(format: "deadline: %d late, %d partly polished; gave up with a median of %.0f ms left (max %.0f ms)",
                          late, partly, percentile(gaveUpEarlyMs, 0.5), gaveUpEarlyMs.max() ?? 0))
@@ -441,7 +476,7 @@ struct PolishEvalMain {
             print(entry.rules.line("   rules"))
             print(entry.final.line("   polish (typed)"))
         }
-        print(String(format: "words changed against the rule-cleaned text: %.1f%%; rows with screen context %d, with past writing %d",
+        print(String(format: "words changed against the rule-cleaned text: %.1f%%; rows with screen context %d, with past writing (terms or reference) %d",
                      100 * Double(wordsChanged) / Double(max(1, inputWordCount)), rowsWithScreen, rowsWithPast))
         let fellBack = rejections.filter { !$0.key.hasPrefix("skipped") && !$0.key.hasPrefix("apple") }.values.reduce(0, +)
         print("fell back \(fellBack) of \(rows.count): \(rejections.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
@@ -588,7 +623,7 @@ struct PolishEvalMain {
     }
 
     static func usage() -> Never {
-        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--rules-input] [--no-draft] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B] [--no-lead] [--deadline F [--large]] [--no-screen] [--no-past] [--show]")
+        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--rules-input] [--no-draft] [--no-lookup] [--lookup-count N] [--lookup-ngram A-B] [--no-lead] [--deadline F [--large]] [--no-screen] [--no-past] [--no-terms] [--show]")
     }
 
     static func fail(_ message: String) -> Never {

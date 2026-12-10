@@ -20,16 +20,20 @@ enum StyleStep {
     /// `replaced`: the text after the Replacements (or Polish's result) and
     /// where the replacements' texts are in it. `hint`: the texting style,
     /// when one is learned; it is used for messaging apps only, whatever the
-    /// caller passes.
+    /// caller passes. `composed`: the text is a message Polish wrote on
+    /// request; only then are the user's abbreviations used, because words
+    /// the user said are never swapped for others ("you" stays "you").
     static func apply(
         _ replaced: ReplacementRules.Output,
         kind: AppKind,
         chosen: DictationStyle,
         hint: PersonalStyleHint?,
         dictionary: [String],
+        composed: Bool = false,
         names: NameRecognizing = SystemNameRecognizer()
     ) -> Output {
-        let hint = PersonalStyleHints.messagingKinds.contains(kind) ? hint : nil
+        var hint = PersonalStyleHints.messagingKinds.contains(kind) ? hint : nil
+        if !composed { hint?.abbreviations = [] }
         // Style first: it must see the final punctuation, and its exceptions
         // (a capital "I'm") are judged on the words as said. The switches
         // come last, so nothing after them can undo the user's own spelling.

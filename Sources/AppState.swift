@@ -1914,17 +1914,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if polishRequest != nil, PersonalStyleHints.messagingKinds.contains(kind) {
             DispatchQueue.global(qos: .utility).async { PersonalStyleLibrary.shared.warm() }
         }
-        // And the texts typed into this app before are embedded (once each,
-        // kept in memory), so picking the ones Polish sees takes milliseconds.
+        // The texts typed into this app before give Polish their names and
+        // terms; where the user may ask for a message they are also embedded
+        // (once each, kept in memory), so picking a reference takes milliseconds.
         let pastWriting = polishRequest == nil ? [] : pastWritingCandidates(for: targetApp?.bundleIdentifier)
-        if !pastWriting.isEmpty {
+        if !pastWriting.isEmpty, PolishStep.composes(in: kind) {
             DispatchQueue.global(qos: .utility).async { PastWritingLibrary.shared.warm(pastWriting) }
         }
-        // Most of Polish's context is known now (the app, what is on screen,
-        // how the user texts): the model processes it while the user speaks.
-        // The texts picked for being most like the dictation, and the
-        // transcript, are left for after Whisper. The context is built again
-        // when the text is ready; whatever matches is kept (`PolishLlama.prepare`).
+        // Most of Polish's context is known now (the app, how the user texts,
+        // the names and terms typed there, what is on screen): the model
+        // processes it while the user speaks. A reference for a message the
+        // user asks for, the note about a spoken list and the transcript are
+        // left for after Whisper. The context is built again when the text
+        // is ready; whatever matches is kept (`PolishLlama.prepare`).
         if let polishRequest {
             let capture = recordingScreenCapture
             Task.detached(priority: .userInitiated) {
@@ -1934,7 +1936,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         from: screenContext, names: ScreenContextTerms.terms(in: screenContext, excluding: glossary))
                 }
                 _ = Self.addWriting(to: &request.context, kind: kind, dictation: nil,
-                                    textingStyle: PersonalStyleLibrary.shared, pastWriting: pastWriting)
+                                    textingStyle: PersonalStyleLibrary.shared, pastWriting: pastWriting, dictionary: glossary)
                 PolishEngine.shared.prepare(request)
             }
         }
@@ -2278,15 +2280,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         let kind = AppKindTable.kind(forBundleIdentifier: targetApp?.bundleIdentifier)
         // The texting style, asked once per dictation (nil unless a messaging
-        // app and a style is learned). With Polish on it brings the user's
-        // own messages most like this one; with it off, only the switches,
-        // and the sentence embedding is not loaded. Without it, Polish sees
-        // the texts Jott typed into this app before that are most like this one.
+        // app and a style is learned): its switches, and, with Polish on, its
+        // register and (for a request for a message) the user's own messages
+        // most like this one. Polish also sees the names and terms the user
+        // typed into this app before.
         var request = polishRequest
         let hint: PersonalStyleHint?
         if var context = request?.context {
             hint = addWriting(to: &context, kind: kind, dictation: cleaned.finalTranscript,
-                              textingStyle: textingStyle, pastWriting: pastWriting)
+                              textingStyle: textingStyle, pastWriting: pastWriting, dictionary: request?.glossary ?? [])
             request?.context = context
         } else {
             hint = textingStyle.styleHint(for: kind, dictation: "")
@@ -2306,11 +2308,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // model adds full stops that Casual then takes away, never the other
         // way round). The texting style can make it more casual, never less,
         // and its switches come last.
+        let composed = polished?.result.outcome == .composed
         let styled = StyleStep.apply(replaced, kind: kind, chosen: styles[kind] ?? .formal, hint: hint,
-                                     dictionary: JotVocabulary.words(in: vocabulary))
+                                     dictionary: JotVocabulary.words(in: vocabulary), composed: composed)
         // "Get my words back": the same steps without Polish's rewrite (not
         // for a message written on request, where the words were the request).
-        let composed = polished?.result.outcome == .composed
         let ruleText = (composed ? nil : polished).map { _ in
             StyleStep.apply(ReplacementRules.apply(replacements, to: cleaned.finalTranscript), kind: kind,
                             chosen: styles[kind] ?? .formal, hint: hint,
@@ -2323,28 +2325,27 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// How the user writes in this place, for Polish's context, and the
     /// texting style's hint (nil unless a messaging app with a learned
-    /// style). With a hint: its sentence and the user's own messages most
-    /// like the dictation; otherwise the texts typed into this app before
-    /// that are most like it (`PastWritingLibrary`). `dictation` nil (at
-    /// key-down, before Whisper) gives the sentence only: the examples are
-    /// picked by the dictation's text. Picking them without it (the newest
-    /// ones) would let the whole context be processed while the user speaks,
-    /// but made Polish measurably worse (docs/DESIGN.md, "Speed"); when a
-    /// pick that needs no dictation is as good, it goes here (and in
-    /// `PersonalStyleProviding` for the texting style's examples).
+    /// style). Known before the user speaks: the texting style's one-line
+    /// register and the names and terms typed into this app before
+    /// (`PastWriting.terms`). Only when the dictation may be a request for a
+    /// message (`PolishStep.mayCompose`): messages the user wrote before, as
+    /// a reference for its tone (the texting style's examples most like it,
+    /// or the texts typed into this app before most like it). `dictation`
+    /// nil is key-down, before Whisper.
     nonisolated private static func addWriting(
         to context: inout PolishPrompt.Context,
         kind: AppKind,
         dictation: String?,
         textingStyle: any PersonalStyleProviding,
-        pastWriting: [PastWriting.Candidate]
+        pastWriting: [PastWriting.Candidate],
+        dictionary: [String]
     ) -> PersonalStyleHint? {
-        let hint = textingStyle.styleHint(for: kind, dictation: dictation ?? "")
-        if let hint {
-            context.writerNote = hint.description
-            context.ownWriting = hint.examples
-        } else if let dictation {
-            context.ownWriting = PastWritingLibrary.shared.examples(for: dictation, from: pastWriting)
+        let composing = dictation.map { PolishStep.mayCompose(in: kind, $0) } ?? false
+        let hint = textingStyle.styleHint(for: kind, dictation: composing ? dictation ?? "" : "")
+        context.register = hint?.register ?? ""
+        context.terms = PastWriting.terms(in: pastWriting.map(\.text), excluding: dictionary)
+        if composing, let dictation {
+            context.reference = hint?.examples ?? PastWritingLibrary.shared.examples(for: dictation, from: pastWriting)
         }
         return hint
     }
@@ -2363,7 +2364,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         replacements: [DictionaryReplacement],
         kind: AppKind
     ) async -> (result: PolishStep.Result, summary: String)? {
-        guard let request, case .cleanedUp = processed.outcome else { return nil }
+        guard var request, case .cleanedUp = processed.outcome else { return nil }
         // The model reads Whisper's text; a refusal, a late or a failed
         // model types the rules' text (`PolishStep.modelInput`).
         let ruled = ReplacementRules.apply(replacements, to: processed.finalTranscript)
@@ -2385,14 +2386,28 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // or pause-heavy recording must not use it up (113 s of audio once
         // left Polish 0.7 s of a 3.2 s budget, and nothing was fixed).
         let deadline = started + seconds
+        // A spoken list ("one, … two, …"), found by code: the model is told
+        // how many items, and a reply without the list is asked for once
+        // more, then written as a list by code (`PolishStep.finish`).
+        let list = PolishLists.forTranscript(input)
+        request.context.format = list.map { PolishLists.note($0) } ?? ""
+        var answer = await PolishEngine.shared.reply(to: input, request, deadline: deadline,
+                                                     composeDeadline: composeSeconds.map { started + $0 })
+        if let list, case .text(let first) = answer, PolishLists.needsAnotherTry(list, reply: first), DispatchTime.now() < deadline {
+            var again = request
+            again.context.format = PolishLists.note(list, again: true)
+            if case .text(let second) = await PolishEngine.shared.reply(to: input, again, deadline: deadline),
+               !PolishLists.needsAnotherTry(list, reply: second) {
+                answer = .text(second)
+            }
+        }
         let result: PolishStep.Result
-        switch await PolishEngine.shared.reply(to: input, request, deadline: deadline,
-                                               composeDeadline: composeSeconds.map { started + $0 }) {
+        switch answer {
         case .text(let reply):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode,
                                        dictionary: request.glossary, chat: PolishStep.isChat(kind), composes: composes,
-                                       fallback: ruled)
+                                       fallback: ruled, list: list)
         case .partial(let reply, let polished, let of):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode,

@@ -305,7 +305,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
 
     static func summary(_ profile: PersonalStyleProfile) -> JotPersonalStyleSummary {
         JotPersonalStyleSummary(
-            description: profile.description,
+            description: PersonalStyleHints.summary(profile.fingerprint),
             topEmojis: PersonalStyleHints.usualEmojis(profile.fingerprint).prefix(8).map { $0 },
             messageCount: profile.analysedCount,
             learnedAt: profile.learnedAt,

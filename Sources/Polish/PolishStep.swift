@@ -80,6 +80,16 @@ enum PolishStep {
     /// a code editor or a terminal, where everything said is for the assistant.
     static func composes(in kind: AppKind) -> Bool { kind != .aiAndCode }
 
+    /// Whether this dictation may be a request for a message: the app is one
+    /// where a message can be asked for, and the words open like a request
+    /// ("respond", "tell her…", "say no nicely"). Only then does Polish see
+    /// messages the user sent before (as a reference for the message's tone):
+    /// shown with an ordinary dictation, the model copied their wording and
+    /// their slang onto words the user had said.
+    static func mayCompose(in kind: AppKind, _ text: String) -> Bool {
+        composes(in: kind) && isRequestShaped(text)
+    }
+
     /// The pill's words when a message the user asked for could not be written.
     static let notComposedNotice = "Couldn't write the reply. Nothing was typed."
 
@@ -161,7 +171,8 @@ enum PolishStep {
         chat: Bool = false,
         composes: Bool = false,
         fallback: ReplacementRules.Output? = nil,
-        pieces: (polished: Int, of: Int)? = nil
+        pieces: (polished: Int, of: Int)? = nil,
+        list: PolishLists.Found? = nil
     ) -> Result {
         // A message the user asked for: typed when it passes its own guard,
         // and otherwise nothing at all. Where no message may be written (an
@@ -189,7 +200,7 @@ enum PolishStep {
             }
             return Result(text: cleaned, outcome: .composed, protected: ranges(of: protectedTexts, in: cleaned))
         }
-        let cleaned = withDictatedEmoji(
+        var cleaned = withDictatedEmoji(
             plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
                              input: input, dictionary: dictionary, chat: chat),
             input: input)
@@ -198,6 +209,12 @@ enum PolishStep {
                 return Result(text: "", outcome: .notComposed(why.rawValue), protected: [])
             }
             return Result(text: fallback?.text ?? input, outcome: .fellBack(why), protected: fallback?.protected ?? inputProtected)
+        }
+        // The speaker listed things and the model wrote prose (asked twice):
+        // the list is written by code, split at the spoken markers, from the
+        // reply or, when the model dropped them, from the rules' text.
+        if let list, pieces == nil, !PolishLists.isWritten(list, in: cleaned) {
+            cleaned = PolishLists.written(cleaned) ?? PolishLists.written(fallback?.text ?? input) ?? cleaned
         }
         let outcome = pieces.map { Outcome.partly(polished: $0.polished, of: $0.of) } ?? .polished
         return Result(text: cleaned, outcome: outcome, protected: ranges(of: protectedTexts, in: cleaned))

@@ -56,6 +56,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Polish/GPUGate.swift \
 	Sources/Polish/PolishDrafting.swift \
 	Sources/Polish/PolishGuard.swift \
+	Sources/Polish/PolishLists.swift \
 	Sources/Polish/PolishPrompt.swift \
 	Sources/Polish/PolishPastWriting.swift \
 	Sources/Polish/PolishProfiles.swift \
@@ -459,6 +460,7 @@ POLISH_EVAL_SOURCES = \
 	Sources/Polish/GPUGate.swift \
 	Sources/Polish/PolishDrafting.swift \
 	Sources/Polish/PolishGuard.swift \
+	Sources/Polish/PolishLists.swift \
 	Sources/Polish/PolishLlama.swift \
 	Sources/Polish/PolishPrompt.swift \
 	Sources/Polish/PolishPastWriting.swift \

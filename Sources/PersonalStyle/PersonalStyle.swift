@@ -148,10 +148,12 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
 
 /// What Polish gets for one dictation into a messaging app.
 struct PersonalStyleHint: Equatable, Sendable {
-    /// Plain English, for the prompt ("Writes in lowercase, ...").
-    var description: String
-    /// Four of the user's own messages: two most like this dictation in
-    /// meaning, then two most like it in form (`PersonalStyleRetrieval.forDictation`).
+    /// One line for the prompt on how the user texts, with none of their
+    /// words and nothing about length (`PersonalStyleHints.register`).
+    var register: String
+    /// Four of the user's own messages, only when the user may be asking for
+    /// a message to be written: two most like this dictation in meaning,
+    /// then two most like it in form (`PersonalStyleRetrieval.forDictation`).
     var examples: [String]
 
     // Deterministic switches, carried out by fixed code, not asked of the
@@ -171,7 +173,9 @@ struct PersonalStyleHint: Equatable, Sendable {
     var lowercaseI: Bool?
     /// Contractions without the apostrophe ("dont"); false: always with it ("don't").
     var dropApostrophes: Bool?
-    /// Phrases the user nearly always abbreviates ("right now" → "rn").
+    /// Phrases the user nearly always abbreviates ("right now" → "rn"):
+    /// used only in a message Polish writes for them, never on words they
+    /// said (`StyleStep`).
     var abbreviations: [PersonalStyleAbbreviation]
 }
 
@@ -247,7 +251,7 @@ enum PersonalStyleHints {
             dictation, in: profile.examples, count: exampleCount, embedder: embedder, embedding: profile.embedding,
             dropsCommas: switches.dropCommas == true)
         return PersonalStyleHint(
-            description: profile.description,
+            register: register(f),
             examples: examples.map(\.text),
             lowercaseStart: switches.lowercaseStart,
             dropFinalPeriod: switches.dropFinalPeriod,
@@ -257,6 +261,34 @@ enum PersonalStyleHints {
             abbreviations: f.abbreviations.filter {
                 $0.expansion != nil && $0.count >= abbreviationMinimumCount && ($0.rate ?? 0) >= abbreviationRateAt
             })
+    }
+
+    /// The register line Polish reads for a texter: how casual they are,
+    /// from measured habits only. Never their words (the model performed a
+    /// list of the user's slang on words they had said) and never a length
+    /// (a dictation keeps every point). Their capitals and punctuation are
+    /// applied by code, not asked of the model.
+    static func register(_ f: PersonalStyleFingerprint) -> String {
+        let casual = f.fullStopOnStatements <= 0.25 || f.lowercaseStart >= 0.5 || f.apostropheFree >= 0.6
+        return casual ? casualRegister : "Everyday texts to friends, in their own words."
+    }
+
+    static let casualRegister = "Casual texts to friends, in their own words."
+
+    /// What the Writing page says about the learned style: the habits Jott
+    /// applies, in plain words, and what else it is used for. Nothing the
+    /// user wrote.
+    static func summary(_ f: PersonalStyleFingerprint) -> String {
+        let s = switches(f)
+        var habits: [String] = []
+        if let lower = s.lowercaseStart { habits.append(lower ? "lowercase first letter" : "capital first letter") }
+        if let drop = s.dropFinalPeriod { habits.append(drop ? "no period at the end" : "a period at the end") }
+        if s.dropCommas == true { habits.append("hardly any commas") }
+        if s.lowercaseI == true { habits.append("lowercase \u{201C}i\u{201D}") }
+        if let drop = s.dropApostrophes { habits.append(drop ? "no apostrophes" : "apostrophes") }
+        let use = "Used to match your formatting, and the voice of replies you ask Jott to write."
+        guard !habits.isEmpty else { return "Learned from your texts. " + use }
+        return "Learned from your texts: " + habits.joined(separator: ", ") + ". " + use
     }
 
     /// The emoji the user uses often, most first (shown on the Writing page);

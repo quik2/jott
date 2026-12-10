@@ -84,7 +84,7 @@ final class MockPersonalStyle: JotPersonalStyleServicing {
     }
 
     static let sample = JotPersonalStyleSummary(
-        description: "Writes in lowercase, even \u{2018}i\u{2019}, almost never ends with a full stop, uses \u{2018}rn\u{2019}, \u{2018}tmrw\u{2019}, \u{2018}lmk\u{2019}; uses emoji rarely (\u{1F419}, \u{1F335}, \u{1F9A6}); usually 4\u{2013}11 words, often over several messages in a row.",
+        description: "Learned from your texts: lowercase first letter, no period at the end, hardly any commas. Used to match your formatting, and the voice of replies you ask Jott to write.",
         topEmojis: ["\u{1F419}", "\u{1F335}", "\u{1F9A6}", "\u{1FA81}", "\u{1FAD6}"],
         messageCount: 8_642,
         learnedAt: Date(timeIntervalSince1970: 1_796_342_400),

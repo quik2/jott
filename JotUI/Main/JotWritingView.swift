@@ -273,7 +273,7 @@ private struct JotTextingStyleGroup: View {
             }
             JotSettingsDivider()
             JotSettingsRow("Examples",
-                           subtitle: "Learned from \(summary.messageCount.formatted()) messages on \(summary.learnedAt.formatted(date: .long, time: .omitted)).") {
+                           subtitle: "From \(summary.messageCount.formatted()) messages, \(summary.learnedAt.formatted(date: .long, time: .omitted)).") {
                 Button("Show\u{2026}") { showingExamples = true }
                     .jotSecondaryButton()
                     .accessibilityLabel("Show examples")
@@ -310,7 +310,7 @@ private struct JotPersonalStyleExamplesSheet: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     JotSectionHeader(title: "Examples", count: examples.isEmpty ? nil : examples.count) { EmptyView() }
-                    Text("Messages you sent that show Polish how you write. Remove any you\u{2019}d rather it didn\u{2019}t use.")
+                    Text("Messages you sent, for the voice of replies you ask Jott to write. Remove any you\u{2019}d rather it didn\u{2019}t use.")
                         .font(JotFont.meta)
                         .foregroundStyle(JotColor.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -325,7 +325,7 @@ private struct JotPersonalStyleExamplesSheet: View {
             .padding(.bottom, 14)
 
             if examples.isEmpty {
-                Text("No examples left. Jott still uses the summary.")
+                Text("No examples left. Jott still matches your formatting.")
                     .font(JotFont.row)
                     .foregroundStyle(JotColor.secondary)
                     .padding(.horizontal, JotMetric.cardPaddingH)
