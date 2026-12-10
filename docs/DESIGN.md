@@ -497,8 +497,8 @@ the Mac writes what the user meant to type, given where it is going. Most
 of the time that is what they said, tidied; when they ask for a message
 instead ("respond", "tell her I'm down but at 7", on the same key), it is
 the message they would send (see "A message on request"). "On" is
-chosen for new installs but does nothing until the user clicks Download (the
-Writing page, or setup's "Make it yours" step); until then, and whenever
+chosen for new installs, and first-run setup starts its download as soon as
+it opens (Cancel on "Make it yours" and the Writing page); until it is done, and whenever
 Polish is Off, the model is missing, late or its reply is broken, Jott types
 exactly the rule-cleaned text.
 
@@ -1717,7 +1717,7 @@ These hold for every build. Each can be checked.
 | Invariant | How to check |
 |---|---|
 | No networking code in the app | `make verify-privacy` (`Tools/verify-privacy.sh`): the app's executable imports no `URLSession`, `NSURLConnection`, CFNetwork HTTP or socket calls, Network.framework, BSD sockets or name lookups, and links no CFNetwork, Network or WebKit. `rg 'URLSession\|NWConnection\|import Network' Sources JotUI` finds nothing. The app opens two URLs in the browser, only when clicked: the credit link and the releases page. |
-| The update helper is the one exception, and holds nothing else | The same check: `Contents/Helpers/JotUpdater` links only Foundation, CoreFoundation, CFNetwork, Security, libSystem and the Swift runtime, and imports no audio capture, Accessibility, clipboard, Core Data or event code. It has two jobs, each with its own host list: updates talk only to the hosts in `UpdaterHosts`, and `fetch-model` (Polish's model, downloaded only when the user clicks Download) only to the hosts in `PolishModelHosts` (see "Updates"). No other executable code is in the bundle. |
+| The update helper is the one exception, and holds nothing else | The same check: `Contents/Helpers/JotUpdater` links only Foundation, CoreFoundation, CFNetwork, Security, libSystem and the Swift runtime, and imports no audio capture, Accessibility, clipboard, Core Data or event code. It has two jobs, each with its own host list: updates talk only to the hosts in `UpdaterHosts`, and `fetch-model` (Polish's model, downloaded when setup or the user starts it) only to the hosts in `PolishModelHosts` (see "Updates"). No other executable code is in the bundle. |
 | The app names no model host | The same check: `strings` on the app's executable finds no `huggingface`, `hf.co` or `xethub`. The model's URLs and hosts are in `Updater/Core/PolishModelSources.swift`, which only the helper compiles; the app compiles the catalog (names, sizes, SHA-256) and the status file's type, which hold none. |
 | No libraries outside the system | `otool -L build/Jott.app/Contents/MacOS/Jott` lists only `/System/Library/` and `/usr/lib/` (`Tools/package.sh` fails a release otherwise). |
 | Only audio input is entitled | `codesign -d --entitlements - build/Jott.app` shows `com.apple.security.device.audio-input` and nothing else. |
@@ -1829,8 +1829,8 @@ in the browser through `NSWorkspace`), or after a rollback "Version X didn't
 start, so Jott stayed on Y."
 
 **Polish's model (`JotUpdater fetch-model <name>`).** The helper's second
-job: downloading the language model Polish runs on the Mac, only when the
-user clicks Download. It works in every build (it needs no update source and
+job: downloading the language model Polish runs on the Mac, started by
+first-run setup or by Download on the Writing page. It works in every build (it needs no update source and
 no Developer ID signature). The catalog (`Updater/Core/PolishModelCatalog.swift`,
 compiled into the app too) names each model's files with their sizes and
 SHA-256: `gemma-4-e4b` (the "On" setting, about 4.7 GB) and `gemma-4-12b`

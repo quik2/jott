@@ -31,8 +31,8 @@ account, no subscription and nothing uploaded. Jott is free and open source.
   corrections, and punctuates, paragraphs and lists the way the place
   calls for, in your words. A reply that is broken (empty, an answer
   instead of your text, far too long or short) is thrown away for the
-  rule-cleaned text. The model (4.7 GB) is downloaded only when you click
-  Download. With Polish off, Jott works exactly as without it. Don't like a
+  rule-cleaned text. The model (4.7 GB) downloads in the background as soon
+  as setup opens; you can dictate meanwhile. With Polish off, Jott works exactly as without it. Don't like a
   rewrite? Press ⌘Z, then the "Paste last dictation" shortcut within a
   minute, and Jott types your own words, only rule-cleaned.
 - **Replies in your voice (with Polish).** In a conversation, say
@@ -93,7 +93,7 @@ no analytics and no networking code in the app.
 - **Updates.** One small helper (`Jott.app/Contents/Helpers/JotUpdater`) asks
   GitHub once a day for a newer release, checks that it is signed by the same
   developer and notarized by Apple, and installs it. It sends nothing about
-  you. It also downloads Polish's model when you click Download. Turn updates
+  you. It also downloads Polish's model (setup starts it; Writing can cancel it). Turn updates
   off in Settings > Privacy & data > Advanced. Builds you make yourself have
   no update source.
 

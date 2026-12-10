@@ -56,6 +56,16 @@ struct JotSetupView: View {
         .background(JotBackdrop(solid: true))
         .modifier(JotPointerTracking())
         .modifier(JotReduceMotionRoot())
+        .onAppear(perform: startPolishDownload)
+    }
+
+    /// First run starts Polish's download right away, so it is usually done
+    /// by the time setup is: no Download click, and the person can dictate
+    /// (rule-cleaned) while it runs. Cancel is on "Make it yours" and Writing.
+    private func startPolishDownload() {
+        guard let polish = services.polish, polish.mode != .off,
+              case .needsDownload? = polish.status else { return }
+        polish.download()
     }
 
     // MARK: Steps

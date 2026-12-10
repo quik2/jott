@@ -4,6 +4,12 @@ Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Setup
+
+- Setup starts Polish's download (4.7 GB) by itself as soon as it opens, so
+  it is usually ready when setup is. You can dictate while it runs, and
+  cancel it on "Make it yours" or the Writing page.
+
 ### Jot is now Jott
 
 - The app is called Jott. Your history, recordings, learned texting style,
