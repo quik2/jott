@@ -51,6 +51,28 @@ enum PolishStep {
 
     // MARK: - The reply
 
+    // MARK: - The input
+
+    /// What the model is given: Whisper's own text with the spoken emoji
+    /// applied, not the rules' text. The rules' punctuation anchored the
+    /// model ("Alright bro," kept its comma, "6:15, no wait, 6:30" its
+    /// correction), and measured on 200 held-out dictations the model did
+    /// better from Whisper's text with both models (docs/DESIGN.md,
+    /// "Measured"). The rules' text is still what a refusal types.
+    static func modelInput(whisper: String) -> String {
+        SpokenEmoji.apply(whisper.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The model's input with the replacements applied: Whisper's text
+    /// (`modelInput`), unless a replacement found in the rules' text is not
+    /// found in it (a filler between a phrase's words), and then the rules'
+    /// text, so no replacement is lost.
+    static func replacedInput(whisper: String, ruled: ReplacementRules.Output,
+                              replacements: [DictionaryReplacement]) -> ReplacementRules.Output {
+        let raw = ReplacementRules.apply(replacements, to: modelInput(whisper: whisper))
+        return raw.protected.count == ruled.protected.count ? raw : ruled
+    }
+
     struct Result: Equatable {
         let text: String
         let outcome: Outcome
@@ -65,7 +87,9 @@ enum PolishStep {
     /// `withoutMarkup`, `plainPunctuation`) unless the guard finds it
     /// broken; then the input is typed, never a part of the reply.
     /// `dictionary`: the Dictionary's words. `chat`: personal or work
-    /// messages, where a semicolon reads stiff.
+    /// messages, where a semicolon reads stiff. `fallback`: what a refusal
+    /// types when it is not `input` (the rules' text, when the model was
+    /// given Whisper's).
     static func finish(
         input: String,
         reply: String,
@@ -73,14 +97,15 @@ enum PolishStep {
         inputProtected: [Range<Int>],
         keepsCode: Bool = false,
         dictionary: [String] = [],
-        chat: Bool = false
+        chat: Bool = false,
+        fallback: ReplacementRules.Output? = nil
     ) -> Result {
         let cleaned = withDictatedEmoji(
             plainPunctuation(withoutMarkup(PolishPrompt.cleanedReply(reply), input: input, keepsCode: keepsCode),
                              input: input, dictionary: dictionary, chat: chat),
             input: input)
         if let why = PolishGuard.check(input: input, output: cleaned, protectedTexts: protectedTexts) {
-            return Result(text: input, outcome: .fellBack(why), protected: inputProtected)
+            return Result(text: fallback?.text ?? input, outcome: .fellBack(why), protected: fallback?.protected ?? inputProtected)
         }
         return Result(text: cleaned, outcome: .polished, protected: ranges(of: protectedTexts, in: cleaned))
     }

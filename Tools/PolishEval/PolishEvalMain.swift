@@ -9,7 +9,7 @@ import FoundationModels
 ///
 ///   PolishEval --model <gguf> [--draft <gguf>] --input <jsonl> [--glossary <file>]
 ///              [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N]
-///              [--no-screen] [--no-past] [--template chatml] [--style <style.json>] [--raw-input] [--show]
+///              [--no-screen] [--no-past] [--template chatml] [--style <style.json>] [--rules-input] [--show]
 ///   PolishEval --apple --input <jsonl> ...    (Apple's on-device model, for comparison)
 ///   PolishEval --rescore <out.jsonl> --input <jsonl>   (the guard again over saved replies)
 ///
@@ -26,8 +26,9 @@ import FoundationModels
 /// app's `style.json`, or a bare profile), relative to the input file;
 /// `--style` gives every personal-messages row without one the same file.
 /// With a style, Polish sees its sentence and examples instead of "past".
-/// `--raw-input` gives the model Whisper's text with only the spoken emoji
-/// applied, not the rules' (the rules' text is still what a refusal types).
+/// The model is given Whisper's text with the spoken emoji applied, as in
+/// the app; `--rules-input` gives it the rules' text instead (the rules'
+/// text is what a refusal types either way).
 ///
 /// The repository holds no dictations: the input path is an argument. Text
 /// is printed only with --show (for a synthetic file such as the trap set).
@@ -91,7 +92,7 @@ struct PolishEvalMain {
         var flags: Set<String> = []
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
-            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--raw-input"].contains(argument) { flags.insert(argument); continue }
+            if ["--show", "--no-draft", "--no-screen", "--no-past", "--apple", "--rules-input"].contains(argument) { flags.insert(argument); continue }
             guard argument.hasPrefix("--"), !arguments.isEmpty else { usage() }
             options[argument] = arguments.removeFirst()
         }
@@ -171,7 +172,9 @@ struct PolishEvalMain {
             let trimmed = row.raw.trimmingCharacters(in: .whitespacesAndNewlines)
             // What a refusal types: the rules' text, as in the app.
             let ruled = SpokenEmoji.apply(RuleCleanup.clean(trimmed))
-            let input = flags.contains("--raw-input") && !ruled.isEmpty ? SpokenEmoji.apply(trimmed) : ruled
+            // The model reads Whisper's text, as in the app (`PolishStep.modelInput`);
+            // --rules-input gives it the rules' text instead, for comparison.
+            let input = flags.contains("--rules-input") || ruled.isEmpty ? ruled : PolishStep.modelInput(whisper: trimmed)
             let kind = AppKindTable.kind(forBundleIdentifier: row.app)
             let style = PersonalStyleHints.messagingKinds.contains(kind)
                 ? (profile(row.style, relative: true) ?? defaultStyle) : nil
@@ -436,7 +439,7 @@ struct PolishEvalMain {
     }
 
     static func usage() -> Never {
-        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--raw-input] [--no-draft] [--no-screen] [--no-past] [--show]")
+        fail("usage: PolishEval (--model <gguf> [--draft <gguf>] | --apple | --rescore <out.jsonl>) --input <jsonl> [--glossary <file>] [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N] [--template chatml] [--style <style.json>] [--rules-input] [--no-draft] [--no-screen] [--no-past] [--show]")
     }
 
     static func fail(_ message: String) -> Never {

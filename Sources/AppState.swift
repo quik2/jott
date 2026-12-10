@@ -2235,7 +2235,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         } else if request != nil, case .cleanedUp = cleaned.outcome {
             request?.context.ownWriting = PastWritingLibrary.shared.examples(for: cleaned.finalTranscript, from: pastWriting)
         }
-        let polished = await polish(cleaned, request: request, replacements: replacements, kind: kind)
+        let polished = await polish(cleaned, whisper: transcript, request: request, replacements: replacements, kind: kind)
         let styleStart = DispatchTime.now()
         // Polish's result already has the replacements in it (it was given
         // the replaced text) and says where they are now.
@@ -2261,12 +2261,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// note for the timings line. Never waits past the deadline.
     private static func polish(
         _ processed: (finalTranscript: String, outcome: TranscriptProcessingOutcome),
+        whisper: String,
         request: PolishEngine.Request?,
         replacements: [DictionaryReplacement],
         kind: AppKind
     ) async -> (result: PolishStep.Result, summary: String)? {
         guard let request, case .cleanedUp = processed.outcome else { return nil }
-        let replaced = ReplacementRules.apply(replacements, to: processed.finalTranscript)
+        // The model reads Whisper's text; a refusal, a late or a failed
+        // model types the rules' text (`PolishStep.modelInput`).
+        let ruled = ReplacementRules.apply(replacements, to: processed.finalTranscript)
+        let replaced = PolishStep.replacedInput(whisper: whisper, ruled: ruled, replacements: replacements)
         let input = replaced.text
         let characters = Array(input)
         let protectedTexts = replaced.protected.map { String(characters[$0]) }
@@ -2280,14 +2284,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // left Polish 0.7 s of a 3.2 s budget, and nothing was fixed).
         let deadline = started + seconds
         let unchanged = { (outcome: PolishStep.Outcome) in
-            PolishStep.Result(text: input, outcome: outcome, protected: replaced.protected)
+            PolishStep.Result(text: ruled.text, outcome: outcome, protected: ruled.protected)
         }
         let result: PolishStep.Result
         switch await PolishEngine.shared.reply(to: input, request, deadline: deadline) {
         case .text(let reply):
             result = PolishStep.finish(input: input, reply: reply, protectedTexts: protectedTexts,
                                        inputProtected: replaced.protected, keepsCode: request.keepsCode,
-                                       dictionary: request.glossary, chat: PolishStep.isChat(kind))
+                                       dictionary: request.glossary, chat: PolishStep.isChat(kind), fallback: ruled)
         case .skipped(let why):
             result = unchanged(.skipped(why))
         }

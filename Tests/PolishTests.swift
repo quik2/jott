@@ -14,6 +14,7 @@ enum PolishTests {
         protectedReplacementTextsSurvive()
         markupIsRemoved()
         dashesAndSemicolons()
+        modelReadsWhisper()
         longInputAndChunks()
         promptLayout()
         contextBlock()
@@ -210,6 +211,31 @@ enum PolishTests {
         TestSupport.expectEqual(PolishStep.withDictatedEmoji("Nice \u{1F525}", input: "nice \u{1F525}"), "Nice \u{1F525}")
         TestSupport.expectEqual(PolishStep.withDictatedEmoji("Nice, see you", input: "nice \u{1F525} see you"), "Nice, see you")
         TestSupport.expectEqual(PolishStep.withDictatedEmoji("Done", input: "done"), "Done")
+    }
+
+    /// The model reads Whisper's text with the spoken emoji; a refusal
+    /// types the rules' text; a replacement the raw text would miss keeps
+    /// the rules' text as the input.
+    private static func modelReadsWhisper() {
+        TestSupport.expectEqual(PolishStep.modelInput(whisper: "  Alright bro, sounds good fire emoji.\n"),
+                                "Alright bro, sounds good \u{1F525}.")
+        let replacements = [DictionaryReplacement(heard: "my address", written: "1 Main St")]
+        let whisper = "um send it to my address please"
+        let ruled = ReplacementRules.apply(replacements, to: RuleCleanup.clean(whisper))
+        let input = PolishStep.replacedInput(whisper: whisper, ruled: ruled, replacements: replacements)
+        TestSupport.expectEqual(input.text, "um send it to 1 Main St please")
+        // "my, uh, address": the phrase is not found in Whisper's text, so the rules' text it is.
+        let broken = "send it to my, uh, address please"
+        let ruledBroken = ReplacementRules.apply(replacements, to: RuleCleanup.clean(broken))
+        TestSupport.expect(ruledBroken.text.contains("1 Main St"), "the rules' text has it: \(ruledBroken.text)")
+        TestSupport.expectEqual(PolishStep.replacedInput(whisper: broken, ruled: ruledBroken, replacements: replacements),
+                                ruledBroken)
+        // A refused reply types the fallback, not the model's input.
+        let refused = PolishStep.finish(input: input.text, reply: "", protectedTexts: ["1 Main St"],
+                                        inputProtected: input.protected, fallback: ruled)
+        TestSupport.expectEqual(refused.outcome, .fellBack(.empty))
+        TestSupport.expectEqual(refused.text, ruled.text)
+        TestSupport.expectEqual(refused.protected, ruled.protected)
     }
 
     private static func longInputAndChunks() {

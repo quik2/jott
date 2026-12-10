@@ -128,8 +128,9 @@ enum StyleRules {
         // Offset -> replacement ("" deletes the character).
         var edits: [Int: String] = [:]
         let starts = sentenceStarts(in: chars)
-        // The Dictionary's words and phrases keep their own punctuation.
-        let dictionaryOffsets = shape.commas == .dropAll ? occurrences(of: dictionary, in: chars) : []
+        // The Dictionary's words and phrases keep their own commas.
+        let dictionaryOffsets = shape.commas == .dropAll
+            ? occurrences(of: dictionary.filter { $0.contains(",") }, in: chars) : []
 
         switch shape.commas {
         case .asWritten: break
@@ -303,8 +304,8 @@ enum StyleRules {
 
     /// Every comma, except one between digits ("1,000", "6, 7 or 8": there
     /// a missing comma would run the numbers together) or inside a
-    /// Dictionary word or phrase. A comma that leaves two spaces behind
-    /// takes nothing else with it: the words stay apart.
+    /// Dictionary word or phrase. A comma with no space after it ("ok,see")
+    /// becomes a space, so the words stay apart.
     private static func dropCommas(_ chars: [Character], keeping: Set<Int>, into edits: inout [Int: String]) {
         for (offset, character) in chars.enumerated() where character == "," && !keeping.contains(offset) {
             let before = offset > 0 ? chars[offset - 1] : " "

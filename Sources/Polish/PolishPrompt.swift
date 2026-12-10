@@ -47,8 +47,9 @@ enum PolishPrompt {
             corrects themselves ("no wait", "actually no", "sorry", "I mean", "no, ..."), write only what they \
             settled on, as if they had said it right the first time. When they take something back ("scratch \
             that", "forget that"), leave out what they took back and the words taking it back. Write clean \
-            sentences with the punctuation and capitals a careful writer would use, or the way this person writes \
-            in this place when the context shows it. Join split words ("code base" is "codebase"), write numbers as \
+            sentences with the punctuation and capitals a careful writer would use, unless the context says how \
+            this person writes here (how they write, or what they wrote here before): then punctuate and \
+            capitalise their way. Join split words ("code base" is "codebase"), write numbers as \
             digits where a writer would, break a long text into paragraphs, and put items on their own lines when \
             the speaker lists them. Leave the rest of their wording alone: keep the small words that hold a \
             sentence together ("that", "the", "it"), and don't swap their words for synonyms.
