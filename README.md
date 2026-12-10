@@ -34,8 +34,10 @@ account, no subscription and nothing uploaded. Jot is free and open source.
   rule-cleaned text. The model (4.7 GB) is downloaded only when you click
   Download. With Polish off, Jot works exactly as without it.
 - **Your texting style (optional).** Jot can learn, on your Mac, how you
-  write in the messages you send (lower case or not, full stops, "rn" and
-  "lmk", your emoji), so a dictated text sounds like you. Once learned, texts
+  write in the messages you send (lower case or not, full stops, commas, "rn"
+  and "lmk", your emoji), so a dictated text sounds like you. What it
+  measures with confidence wins over the Style you chose for personal
+  messages. Once learned, texts
   you dictate into Messages and other messaging apps follow it, with or
   without Polish; your replacements and Dictionary words are left as they are.
 - **Style by app.** Choose Formal, Casual or Very casual for personal messages,

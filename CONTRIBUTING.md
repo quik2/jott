@@ -61,8 +61,9 @@ These are not preferences. A pull request that breaks one will not be merged.
   starts), then `ReplacementRules` (the user's own "hear X, write Y"), then
   the optional Polish, then `StyleRules` (capitals and punctuation only), then,
   for personal messages once the user has learned their texting style,
-  `PersonalStyleSwitches` (the user's measured spellings: "rn", "dont", a
-  lower-case "i"). Everything but Polish is fixed, tested code, and a rule
+  its measured habits in place of the Style's (capitals, final full stop,
+  commas) and `PersonalStyleSwitches` (the user's measured spellings: "rn",
+  "dont", a lower-case "i"). Everything but Polish is fixed, tested code, and a rule
   that is unsure leaves the text alone; no later step changes a replacement's
   text. Polish may let a language model running on the Mac rewrite the text
   as the user meant it, given where it goes (`Sources/Polish/`); its reply is

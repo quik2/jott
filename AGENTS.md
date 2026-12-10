@@ -49,18 +49,21 @@ A change that breaks one of these is wrong, however small.
 - **The rules always run; the model rewrites, and only a broken reply is
   refused.** `RuleCleanup`, `ReplacementRules` and `StyleRules` are
   deterministic, tested and always applied. The optional Polish step
-  (`Sources/Polish/`, Gemma 4 through llama.cpp in-process) gets the
-  rule-cleaned text and the context (the app, what is on screen, the user's
+  (`Sources/Polish/`, Gemma 4 through llama.cpp in-process) gets Whisper's
+  text (spoken emoji and replacements applied, `PolishStep.modelInput`; the
+  rules' punctuation anchored it) and the context (the app, what is on screen, the user's
   past texts in that app) and writes what the user meant to type. Its reply
-  is typed as written unless `PolishGuard` finds it broken (empty, an answer
+  is typed as written (less markup and any dash the user did not dictate,
+  `PolishStep.plainPunctuation`) unless `PolishGuard` finds it broken (empty, an answer
   instead of a rewrite, runaway length, a Dictionary replacement lost); on
   any refusal, error or missed deadline the rule-cleaned text is typed
   unchanged. Never give the model network access, never log its input or
   output, and treat its output as untrusted data (no part of it is executed).
-  After Style, for personal messages with a learned texting style,
-  `PersonalStyleSwitches` applies the user's measured spellings
-  (`StyleStep`); it is fixed code and leaves replacements' text and
-  Dictionary words alone.
+  For personal messages with a learned texting style, each habit it measured
+  with confidence replaces that one part of the user's Style (capitals,
+  final full stop, commas), and after Style `PersonalStyleSwitches` applies
+  the user's measured spellings (`StyleStep`); both are fixed code and
+  leave replacements' text and Dictionary words alone.
 - **No account, key or server.**
 - **No user content in logs, tests or fixtures.** No real audio, transcripts,
   clipboard contents or screenshots. Log timings and states, never text.
