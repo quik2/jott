@@ -87,7 +87,7 @@ enum PolishStep {
     /// "tell her…", "respond"): only to decide what an echoed message is.
     static func isRequestShaped(_ text: String) -> Bool {
         var words = PolishText.words(text)
-        while let first = words.first, ["ok", "okay", "um", "uh", "so", "hey", "jot", "please", "just"].contains(first) {
+        while let first = words.first, ["ok", "okay", "um", "uh", "so", "hey", "jot", "jott", "please", "just"].contains(first) {
             words.removeFirst()
         }
         return ["say", "tell", "respond", "reply", "answer", "text", "write", "ask", "let"].contains(words.first ?? "")
@@ -103,7 +103,7 @@ enum PolishStep {
             .split(separator: " ").joined(separator: " ")
         let object = "(?:him|her|them|this|that|it|everyone|everybody|the group|the chat|this chat"
             + "|(?:the|this|that|his|her|their) (?:message|text|email|one))"
-        let pattern = "^(?:(?:hey |ok |okay )?jot )?(?:please |can you |could you )?"
+        let pattern = "^(?:(?:hey |ok |okay )?jott? )?(?:please |can you |could you )?"
             + "(?:respond|reply|answer|write back|text back|write (?:a |my )?(?:reply|response))(?: back)?"
             + "(?: (?:to )?\(object)| to [a-z']+)?(?: back)?(?: for me)?(?: please)?$"
         return words.range(of: pattern, options: .regularExpression) != nil

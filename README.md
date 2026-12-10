@@ -12,7 +12,7 @@
 Talk instead of typing, anywhere: a text, a Slack reply, an email, a document,
 a prompt for Claude or a coding agent in the terminal. Hold a key, say it the
 way it comes to you, let go, and Jott types it, cleaned up, wherever your cursor
-is. Just jot it. Speech is turned into text on the Mac itself, so there is no
+is. Just jott it. Speech is turned into text on the Mac itself, so there is no
 account, no subscription and nothing uploaded. Jott is free and open source.
 
 ## What it does
@@ -119,7 +119,7 @@ git, and CMake (`brew install cmake`). Allow about 3 GB of disk.
 
 ```bash
 git clone <this repository's URL>
-cd jot
+cd jott
 make setup    # once: fetches whisper.cpp, llama.cpp and the speech models (about 900 MB)
 make          # builds build/Jott.app
 make check    # type-checks, runs the tests, checks plists, scripts and privacy
