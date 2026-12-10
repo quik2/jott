@@ -19,12 +19,12 @@ enum JotUpdateStatus: Equatable {
 
     var message: String {
         switch self {
-        case .upToDate: return "Jot is up to date."
+        case .upToDate: return "Jott is up to date."
         case .ready(let version): return "Version \(version) is ready. Restart to update."
         case .development: return "Updates are off for development builds."
         case .couldNotCheck: return "Couldn\u{2019}t check for updates."
-        case .manualUpdate: return "Jot can\u{2019}t update itself here. Download the new version from the releases page."
-        case let .rolledBack(failed, current): return "Version \(failed) didn\u{2019}t start, so Jot stayed on \(current)."
+        case .manualUpdate: return "Jott can\u{2019}t update itself here. Download the new version from the releases page."
+        case let .rolledBack(failed, current): return "Version \(failed) didn\u{2019}t start, so Jott stayed on \(current)."
         }
     }
 
@@ -50,7 +50,7 @@ enum JotUpdateStatus: Equatable {
 protocol UpdatesProviding: AnyObject, Observable {
     /// False in builds without an update source; then no row is shown at all.
     var isAvailable: Bool { get }
-    /// "Keep Jot up to date". Stored under `automatic_updates` (default on).
+    /// "Keep Jott up to date". Stored under `automatic_updates` (default on).
     var automaticUpdates: Bool { get set }
     /// nil until the helper has reported once, and while updates are switched off.
     var status: JotUpdateStatus? { get }

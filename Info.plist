@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Jot</string>
+    <string>Jott</string>
     <key>CFBundleDisplayName</key>
-    <string>Jot</string>
+    <string>Jott</string>
     <key>CFBundleIdentifier</key>
     <string>app.jot.Jot</string>
     <key>CFBundleVersion</key>
@@ -15,14 +15,14 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
-    <string>Jot</string>
+    <string>Jott</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Jot uses the microphone to turn what you say into text, on this Mac.</string>
+    <string>Jott uses the microphone to turn what you say into text, on this Mac.</string>
     <key>NSAccessibilityUsageDescription</key>
-    <string>Jot uses Accessibility to notice your dictation key, to type your words where your cursor is, and to read the text around your cursor so names come out right.</string>
+    <string>Jott uses Accessibility to notice your dictation key, to type your words where your cursor is, and to read the text around your cursor so names come out right.</string>
 </dict>
 </plist>

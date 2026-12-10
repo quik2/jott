@@ -1,4 +1,4 @@
-/* Jot landing page. Light only. One typeface (bundled Figtree), one accent (Lagoon). */
+/* Jott landing page. Light only. One typeface (bundled Figtree), one accent (Lagoon). */
 
 @font-face {
   font-family: "Figtree";
@@ -329,7 +329,7 @@ h1 {
   transition: opacity 200ms ease;
 }
 .hm-field:has(.hm-typed) .hm-wave { opacity: 0; }
-/* Jot's own touch, popped in last. Fill "backwards" so no animation layer lingers afterwards. */
+/* Jott's own touch, popped in last. Fill "backwards" so no animation layer lingers afterwards. */
 .hm-emo { display: inline-block; padding: 0 1px; transform-origin: 50% 70%; animation: emoPop 520ms var(--spring-pop) backwards; }
 @keyframes emoPop { from { opacity: 0; transform: scale(0.4) rotate(-12deg); } }
 .caret {

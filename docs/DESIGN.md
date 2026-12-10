@@ -1,11 +1,11 @@
-# How Jot is built
+# How Jott is built
 
-For someone who wants to change Jot without breaking it: how a dictation moves
+For someone who wants to change Jott without breaking it: how a dictation moves
 through the code, then each part in turn, with the decisions that are not
 obvious and why they were made.
 
-Jot is an ordinary Dock app with a menu bar icon. Closing its window only
-hides it; Jot keeps running, and clicking its Dock icon brings the window back.
+Jott is an ordinary Dock app with a menu bar icon. Closing its window only
+hides it; Jott keeps running, and clicking its Dock icon brings the window back.
 It is built with `swiftc` and `make`; there is no Xcode project and no Swift
 package. whisper.cpp and llama.cpp (for the optional Polish step) are the
 only third-party code; both are linked statically, against one ggml.
@@ -65,7 +65,7 @@ only third-party code; both are linked statically, against one ggml.
 ### Several dictations in flight
 
 A new dictation may start while earlier ones are still transcribing. The
-shortcut used to be ignored while Jot was transcribing, so a dictation started
+shortcut used to be ignored while Jott was transcribing, so a dictation started
 during a long transcription was lost without a word. Now the engine works
 through recordings one at a time on its serial queue, and `DictationOwnership`
 keeps every dictation in flight. Anything a dictation finishes later (its
@@ -112,7 +112,7 @@ by name in Settings is always used. If a chosen device is unplugged, the
 automatic choice is used until it comes back.
 
 `AppState` also listens for the system default input changing, so the label
-and the meter follow a change made in System Settings while Jot runs.
+and the meter follow a change made in System Settings while Jott runs.
 
 ## The Whisper engine
 
@@ -153,7 +153,7 @@ All decoding settings are constants in `WhisperSettings`
 - The Dictionary's words become Whisper's initial prompt as one sentence,
   capped at 40 terms and 400 characters (next section). Replacements are
   not part of the prompt: hinting a replacement's written text changes what
-  Whisper hears, so its "when Jot hears" side stops matching. whisper.cpp keeps only the last 223 prompt tokens, and a
+  Whisper hears, so its "when Jott hears" side stops matching. whisper.cpp keeps only the last 223 prompt tokens, and a
   long prompt slows every dictation.
 
 The model is `ggml-large-v3-turbo-q8_0.bin` (`WHISPER_MODEL` in the
@@ -163,17 +163,17 @@ The model is `ggml-large-v3-turbo-q8_0.bin` (`WHISPER_MODEL` in the
 
 Whisper has no word-list feature. Its initial prompt is read as the
 transcript that came just before the audio, and Whisper carries on in that
-text's style and spelling. Two things follow, and Jot got both wrong before
+text's style and spelling. Two things follow, and Jott got both wrong before
 0.3.1:
 
 - **The prompt is a sentence.** `WhisperSettings.initialPrompt` writes
-  "I talked about Jot." or "I talked about Jot, Slack and Figma.". It used to
-  pass the bare list ("Jot"): no capital sentence, no full stop. Whisper
+  "I talked about Jott." or "I talked about Jott, Slack and Figma.". It used to
+  pass the bare list ("Jott"): no capital sentence, no full stop. Whisper
   copied that style and stopped punctuating, worst on long, fast speech, and
   a one-word prompt also made names worse than no prompt at all.
 - **The prompt goes in as Whisper's own tokens.** whisper.cpp's
   `whisper_tokenize` takes the longest vocabulary entry from the left, which
-  is not how Whisper's tokenizer works: " Jot" becomes " Jo" + "t" where
+  is not how Whisper's tokenizer works: " Jott" becomes " Jo" + "t" where
   Whisper writes " J" + "ot", " Quellix" " Quel" + "li" + "x" against " Que"
   + "ll" + "ix". Shown a split it never writes, Whisper copies it and the
   name comes out as "JoT", "Joht" or "Quelix". `WhisperPromptTokenizer` does
@@ -196,7 +196,7 @@ the speaker kept (WER with case and punctuation ignored).
 | Synthetic | no Dictionary | before, term alone | before, 19 terms | now, term alone | now, 19 terms |
 |---|---|---|---|---|---|
 | names spelled as written (784 clips) | 52.6% | 67.1% | 85.3% | 100% | 96.8% |
-| "Jot" (64 clips) | 42 | 34 | 42 | 64 | 64 |
+| "Jott" (64 clips) | 42 | 34 | 42 | 64 | 64 |
 | ordinary sentences, WER (512 clips) | 1.08% | | 1.06% | | 1.06% |
 | a common word written as a term | 0 | | 0 | | 3 |
 
@@ -204,23 +204,23 @@ the speaker kept (WER with case and punctuation ignored).
 |---|---|---|---|---|
 | the text read out | 13.9 | 8.0 | | |
 | no Dictionary | 13.8 | 8.5 | 95% | 2 |
-| before, Dictionary "Jot" | 11.6 | 6.8 | 79% | 16 |
+| before, Dictionary "Jott" | 11.6 | 6.8 | 79% | 16 |
 | before, 10 terms | 13.6 | 7.7 | 92% | 5 |
-| now, Dictionary "Jot" | 13.9 | 9.2 | 99% | 0 |
+| now, Dictionary "Jott" | 13.9 | 9.2 | 99% | 0 |
 | now, 10 terms | 13.8 | 8.3 | 98% | 0 |
 
 | Real recordings (132) | WER | marks /100 words | sentence ends /100 words | ends found | names (68) |
 |---|---|---|---|---|---|
 | the text the speaker kept | | 12.6 | 5.7 | | |
 | no Dictionary | 11.4% | 13.8 | 7.3 | 89% | 56 |
-| before, Dictionary "Jot" | 13.6% | 8.7 | 4.8 | 59% | 53 |
+| before, Dictionary "Jott" | 13.6% | 8.7 | 4.8 | 59% | 53 |
 | before, 10 of the speaker's names | 11.4% | 12.8 | 6.6 | 85% | 62 |
-| now, Dictionary "Jot" | 11.1% | 13.6 | 7.4 | 90% | 56 |
+| now, Dictionary "Jott" | 11.1% | 13.6 | 7.4 | 90% | 56 |
 | now, 10 of the speaker's names | 11.1% | 13.0 | 7.6 | 89% | 63 |
 
 Each half matters on its own. A punctuated list with whisper.cpp's tokens
 fixed the punctuation but got 74.9% of names alone; the sentence with
-whisper.cpp's tokens got 93.8% alone but only 19 of 64 "Jot" among 19 terms.
+whisper.cpp's tokens got 93.8% alone but only 19 of 64 "Jott" among 19 terms.
 "A common word written as a term" counts "There is too much Slack in this
 rope" (3 of the 8 clips of that sentence with "Slack" in the Dictionary; a
 plain list prompt gave 0 and 95.7% of names alone). A term that is also an
@@ -234,7 +234,7 @@ configuration, varying more with machine load than with the prompt;
 Not done: beam search (not measured; it slows every dictation, and the
 prompt fix left little for it to gain); logit biasing through
 `logits_filter_callback`, which raises a term wherever its first token is
-likely and so pushes "jaw", "shot" and "got" toward "Jot"; and a rule that
+likely and so pushes "jaw", "shot" and "got" toward "Jott"; and a rule that
 rewrites sound-alike words after the fact. With the prompt fixed there was
 almost nothing left for such a rule to catch, and every word it could catch
 ("jot" the verb, "slack" the noun) is also an ordinary word.
@@ -284,7 +284,7 @@ reply is refused, the rules' text is typed.
 ## Replacements
 
 `ReplacementRules.apply` runs on the cleaned text, before Style. Each rule is
-"when Jot hears X, write Y". Matching is by whole words, ignoring case, with
+"when Jott hears X, write Y". Matching is by whole words, ignoring case, with
 the longest `heard` first at each position, in one left-to-right pass, so
 inserted text is never matched again. Between the words of a phrase the text
 may contain spaces, line breaks, sentence punctuation, dashes, apostrophes or
@@ -360,7 +360,7 @@ dictation will look like.
 An opt-in addition to Style for personal messages (`Sources/PersonalStyle/`;
 on the main window's Writing page, `JotTextingStyleGroup` in
 `JotUI/Main/JotWritingView.swift`, and offered in setup's "Make it
-yours" step; "Forget my texting style" is in Settings > Privacy & data). Jot learns, once and on the Mac, how the user writes in their
+yours" step; "Forget my texting style" is in Settings > Privacy & data). Jott learns, once and on the Mac, how the user writes in their
 own sent messages, so that a dictation into Messages, WhatsApp, Telegram or
 another app of the "Personal messages" kind comes out the way they text.
 
@@ -381,30 +381,30 @@ one consistent snapshot including Messages' WAL and never writes; see
 
 **Why Full Disk Access.** macOS protects `~/Library/Messages` with Full Disk
 Access, and there is no API to ask for it or to check it, and macOS never
-adds an app to that list by itself. Jot tries to open the file
+adds an app to that list by itself. Jott tries to open the file
 (`MessagesDatabase.access`, which opens and closes it and reads nothing);
 when macOS refuses, the card says so in one sentence and offers "Allow
 access". That click (`PersonalStyleAccessSetup`, pure and tested; the
 controller does the rest) opens System Settings at Privacy & Security > Full
-Disk Access and shows a small floating panel of Jot's own
-(`JotUI/Windows/JotAccessHelper.swift`) with Jot's icon to drag into the
-list; the drag carries Jot's bundle URL as a file URL, as a drag from the
+Disk Access and shows a small floating panel of Jott's own
+(`JotUI/Windows/JotAccessHelper.swift`) with Jott's icon to drag into the
+list; the drag carries Jott's bundle URL as a file URL, as a drag from the
 Finder does. The panel never looks at System Settings or any other window,
 so it sits at the bottom centre of the screen and can be moved. While
-waiting, Jot repeats the open-and-close check once a second, only while the
+waiting, Jott repeats the open-and-close check once a second, only while the
 panel or the section is on screen, for at most an hour; the moment it
-works, the panel closes, Jot comes forward on the Writing page and learning
+works, the panel closes, Jott comes forward on the Writing page and learning
 starts. macOS often applies the switch only to a fresh copy of the app, so
 the start is remembered until learning ends (UserDefaults
 `personal_style_access_requested_at`, a date; also through System Settings'
-"Quit & Reopen" in the middle of learning): at launch within the hour, Jot shows the Writing page and learns, or
-keeps waiting. When the user comes back to Jot and access still fails, the
-card offers "Restart Jot", which quits and reopens Jot. Jot never asks
+"Quit & Reopen" in the middle of learning): at launch within the hour, Jott shows the Writing page and learns, or
+keeps waiting. When the user comes back to Jott and access still fails, the
+card offers "Restart Jott", which quits and reopens Jott. Jott never asks
 unprompted, the page never touches the file before the click, and nothing
 in `Info.plist` or the entitlements changes (Full Disk Access has no usage
 string).
 
-**What is kept.** One versioned JSON file, `Application Support/Jot/Style/style.json`
+**What is kept.** One versioned JSON file, `Application Support/Jott/Style/style.json`
 (folder 0700, file 0600; `PersonalStyleStore`): the fingerprint, a sentence
 describing it, the date and the number of messages analysed, and an example
 bank of at most 300 of the user's short messages. Never the database and
@@ -487,7 +487,7 @@ was said and what was typed; its timings line reads, for example,
 `style personal veryCasual + texting style` (the Style chosen).
 
 **How to delete it.** "Forget my style" deletes the `Style` folder; single
-examples can be removed under "Show examples". Removing Jot's Full Disk
+examples can be removed under "Show examples". Removing Jott's Full Disk
 Access in System Settings stops any further reading.
 
 ## Polish
@@ -496,7 +496,7 @@ Polish is an optional step after the rules: a language model that runs on
 the Mac writes what the user meant to type, given where it is going. "On" is
 chosen for new installs but does nothing until the user clicks Download (the
 Writing page, or setup's "Make it yours" step); until then, and whenever
-Polish is Off, the model is missing, late or its reply is broken, Jot types
+Polish is Off, the model is missing, late or its reply is broken, Jott types
 exactly the rule-cleaned text.
 
 It was first built as a minimal editor (a "smallest edits" prompt, an edit
@@ -602,7 +602,7 @@ or logged; it lives with the dictation's task. Lines appear only when known:
   email's greeting on its own line, @ for people in a work chat, backticks
   for code where Markdown is shown); they are not rules. For AI assistants
   and code editors (`showsCode`) the reply's `code` is kept; everywhere else
-  Jot types plain text. A profile no longer changes capitals or punctuation:
+  Jott types plain text. A profile no longer changes capitals or punctuation:
   the reference app's output matched the user's own Style (Formal by
   default) better than the old lower-case texting and no-full-stop terminal
   switches (see "Measured"); the texting style still makes messages casual
@@ -611,7 +611,7 @@ or logged; it lives with the dictation's task. Lines appear only when known:
   names on it, the end of its text, the field's draft (marked as already
   typed, not to be repeated) and the selection (see "What's on screen").
 - **What they wrote here before** (`PastWriting`, `PastWritingLibrary`):
-  up to four texts Jot typed into the same app (by bundle identifier), most
+  up to four texts Jott typed into the same app (by bundle identifier), most
   like this dictation by on-device sentence-embedding cosine
   (`PersonalStyleRetrieval`, the texting style's code). Only rows History
   still keeps (so "Keep history" bounds it and a cleared history means
@@ -647,7 +647,7 @@ text is typed instead, never a part of the reply:
   and in order.
 
 Markdown and HTML are removed unless the dictation had them
-(`PolishStep.withoutMarkup`); Jot types plain text. Em and en dashes are
+(`PolishStep.withoutMarkup`); Jott types plain text. Em and en dashes are
 replaced unless one was dictated or is in a Dictionary entry
 (`PolishStep.plainPunctuation`): the models write them (Max 7 times and E4B
 twice in 80 of the owner's dictations; the reference app never, and the
@@ -851,12 +851,12 @@ is something to say (`JotPolishMapping`).
 
 ### Measured
 
-The bar is the reference app the owner compares Jot with: 200 held-out
+The bar is the reference app the owner compares Jott with: 200 held-out
 dictations of one speaker (the most recent of 12 words or more, into an AI
 assistant, a browser and a coding agent; tuned on 198 earlier ones, never on
 these), its recogniser's raw text as input and what it typed as the target,
 the screen context it recorded (names on screen and the field's text), and
-the same speaker's earlier texts in the same app as the past writing. Jot's
+the same speaker's earlier texts in the same app as the past writing. Jott's
 real code (`make polish-eval`), M2 Max, 32 GB. WERmac and CERmac are mean
 word and character error against the target; "near" is the share of rows
 within two word edits of it. Latency is Polish alone, with the context in
@@ -966,7 +966,7 @@ knows the cursor.
 - Checking meaning. The old projection and meaning guard kept Polish from
   ever changing a word it should not, and so from fixing most of what it
   should; the owner preferred an occasional over-edit.
-- Rich text. Jot pastes plain text, so a list or a mention is characters,
+- Rich text. Jott pastes plain text, so a list or a mention is characters,
   not the app's own formatting.
 - An editor for profiles.
 
@@ -992,7 +992,7 @@ child first, so the lowest text in the window (a chat's newest messages,
 next to its compose field) is read first and kept when the walk is cut
 short. Never Screen Recording, never a screenshot.
 
-**What is never read.** Jot's own windows; apps without a bundle identifier;
+**What is never read.** Jott's own windows; apps without a bundle identifier;
 password managers and keychains (`ScreenContextPolicy.deniedBundleIdentifiers`:
 1Password, Bitwarden, Keychain Access, Passwords and a few others); any
 secure field and anything inside it, whose value is never even asked for; and
@@ -1045,9 +1045,9 @@ from the screen. The one thing that outlives the dictation is the short list
 of names that reached Whisper's prompt
 (`ScreenContextTerms.promptedScreenTerms`, never the screen's text), kept in
 memory only (`AppState.sessionScreenWords`) so an expanded History row can
-say "From screen: Maya Chen, Orbitly" for dictations made since Jot started;
+say "From screen: Maya Chen, Orbitly" for dictations made since Jott started;
 it is never written to history, logs or disk, is dropped with its row, and is
-gone when Jot quits; the context-capture era's columns (`contextSummary`,
+gone when Jott quits; the context-capture era's columns (`contextSummary`,
 `contextWindowTitle`, the screenshot columns) stay empty. The log line and
 the acceptance event `screen_context` carry its size in characters and the
 time taken only. `ScreenContextTests` checks the walk on a fake tree, the
@@ -1056,7 +1056,7 @@ no place for any of it.
 
 ## Pasting
 
-Jot types by putting the text on the clipboard and sending ⌘V.
+Jott types by putting the text on the clipboard and sending ⌘V.
 
 - The text is written with the standard "transient" pasteboard markers, so
   clipboard managers skip it, unless the user has asked to keep dictations in
@@ -1120,20 +1120,20 @@ Jot types by putting the text on the clipboard and sending ⌘V.
   the clipboard when the burst is over (`ClipboardPlan` in
   `Sources/Transcription/ClipboardPlan.swift`, pure and unit-tested). It
   starts as the user's own clipboard, snapshotted with all its types before
-  Jot's first write. If the user copies something during the burst, that
+  Jott's first write. If the user copies something during the burst, that
   copy becomes the value. A result that can only go to the clipboard makes
   the value its text (later ones are joined with a space), so ⌘V pastes what
-  the notice refers to. Jot's own pasted texts never become the value.
+  the notice refers to. Jott's own pasted texts never become the value.
 - After each ⌘V nothing touches the clipboard for 1 second
   (`clipboardSettleDelay`), the gap both before the next item and before the
   clipboard goes back. Apps read the clipboard when they handle ⌘V, and some
   do it late; touching it sooner would paste the wrong text. The burst ends,
   and the value goes back, as soon as no item is ready when the last paste
   has settled. A slow transcription starts a new burst with a fresh snapshot
-  rather than leaving Jot's text on the clipboard while it runs.
-- Jot's own ⌘V and Return are tagged (`JotSyntheticEvent` in
+  rather than leaving Jott's text on the clipboard while it runs.
+- Jott's own ⌘V and Return are tagged (`JotSyntheticEvent` in
   `Sources/GlobalShortcutBackend.swift`, through the event's
-  `eventSourceUserData`), and Jot's event tap ignores tagged events. With
+  `eventSourceUserData`), and Jott's event tap ignores tagged events. With
   Right Option or Control as the dictation key, an untagged ⌘V (Command flag
   only) read as "the key was let go" and ended the next dictation's hold.
 
@@ -1141,8 +1141,8 @@ Jot types by putting the text on the clipboard and sending ⌘V.
 same line and the same checks, and is shaped for where it lands the same way.
 
 **Get my words back** (`UndoRecovery`, pure and tested). Each dictation
-carries its rule-cleaned text (what Jot types with Polish off: the rules, the
-replacements and Style, without the rewrite) when Polish changed it. Jot's
+carries its rule-cleaned text (what Jott types with Polish off: the rules, the
+replacements and Style, without the rewrite) when Polish changed it. Jott's
 event tap notes ⌘Z from the keyboard (only noted, never consumed). If ⌘Z
 reaches the app of a polished paste within 60 s of it, "Paste last
 dictation" within 60 s of the ⌘Z types the rule-cleaned text instead, once;
@@ -1159,8 +1159,13 @@ one notices 120 ms more before a send.
 ## History and retention
 
 History is a Core Data store, `PipelineHistory.sqlite`, in
-`~/Library/Application Support/Jot/`, with audio files in an `audio` folder
-beside it. Each row keeps the raw transcript (what Whisper heard) and the
+`~/Library/Application Support/Jott/`, with audio files in an `audio` folder
+beside it. The app was called Jot before; the first launch as Jott renames
+`Application Support/Jot` (history, audio, Style, Models, Updates) to
+`Application Support/Jott` before anything opens it, on the same volume so
+nothing is copied, and only when no `Jott` folder exists yet
+(`AppDataMigration`). Settings and permissions follow the bundle ID, which
+did not change. Each row keeps the raw transcript (what Whisper heard) and the
 cleaned text (what was typed), the app, the timing line and the audio file
 name.
 
@@ -1256,7 +1261,7 @@ session, and the microphone stayed open after the key was released.
 **Esc** depends on what is happening, read from the session controller at the
 moment of the key press:
 
-- while the dictation key is held, Esc is not Jot's and cancels nothing;
+- while the dictation key is held, Esc is not Jott's and cancels nothing;
 - during a hands-free recording it cancels that recording only, and
   dictations still transcribing are delivered;
 - with nothing recording, it cancels every dictation still transcribing.
@@ -1304,7 +1309,7 @@ and hints. Reduce Motion turns every spring into a short fade; Reduce
 Transparency swaps the glass for a solid capsule.
 
 **Always dark.** The panel's appearance is dark and the root view's colour
-scheme is dark, whatever the system, Jot's Appearance setting or the app
+scheme is dark, whatever the system, Jott's Appearance setting or the app
 behind. The glass is `Glass.clear` on a 60% warm-black base
 (`FlowPillPalette.glassBase`), not `Glass.regular`: regular glass picks a
 light or dark look from whatever it samples behind it and flips between them
@@ -1343,7 +1348,7 @@ window that ignores the mouse receives no hover or tracking events, so it
 cannot tell when the pointer arrives. The controller therefore polls the
 pointer, about 30 times a second while it is within 160 pt of the pill or a
 notice card and 10 times a second elsewhere (`hoverPollInterval`), so an idle
-Jot is not woken 30 times a second for a pointer that is nowhere near; it
+Jott is not woken 30 times a second for a pointer that is nowhere near; it
 switches click-through off only while the pointer is over the pill or a notice
 card, and drives hover from the same poll. The hands-free buttons' tooltips come from that poll too
 (`FlowPillGeometry.handsFreeButton(at:window:position:)`), not from SwiftUI's
@@ -1353,7 +1358,7 @@ apart. A second, slower timer (every 0.4 s) moves the pill to the display
 under the pointer, at the same spot. Whether the Dock is showing on that
 display is asked of the Dock's own windows by number; they are found by
 listing every window only every 10 s, because listing them all on each
-placement was most of what an idle Jot did.
+placement was most of what an idle Jott did.
 
 ## The main window
 
@@ -1398,7 +1403,7 @@ control) in a `JotSettingsGroup` card (`JotSettingsComponents.swift`);
 rarely used rows go behind `JotSettingsAdvanced`.
 
 **Setup** (`JotUI/Setup/`) is six steps: Welcome, Microphone, Accessibility
-(which says it lets Jot type into other apps and read the text around the
+(which says it lets Jott type into other apps and read the text around the
 cursor), Try it, Make it yours, Done. Make it yours offers the features that
 are not needed to dictate, each optional and in one card: learn the texting
 style (the same Full Disk Access flow), "Use what's on screen" (on), Polish's
@@ -1410,7 +1415,7 @@ Every new feature that needs the user's say gets a row here.
 headset's microphone, even only to meter it, switches the headset to call
 mode and cuts its music. So Settings has no live meter: Microphone's Test
 opens the microphone for five seconds (or until Stop) and says afterwards
-whether Jot heard anything; leaving the page, closing Settings, or closing
+whether Jott heard anything; leaving the page, closing Settings, or closing
 or covering the window stops it at once. Setup opens it only on its microphone step, where
 the bars are the point; its "Try it" step shows the recorder's own level
 while a dictation records and never meters otherwise.
@@ -1525,7 +1530,7 @@ read and written by `JotSettingsAdapter` through `SettingsStoring`
 (`accentColor`, `windowAppearance`); the adapter is made at launch so the
 pill never draws a stale colour.
 
-**What Appearance affects.** Only Jot's own windows: the main window and the
+**What Appearance affects.** Only Jott's own windows: the main window and the
 setup, and what they show (alerts, sheets, menus). It sets each window's
 `appearance` (`JotWindowAppearanceBinding` in `JotUI/Windows/JotWindows.swift`),
 never `NSApp.appearance`. The pill does not follow it: it is always dark
@@ -1583,7 +1588,7 @@ signature, not its path. The Makefile signs ad hoc by default
 (`CODESIGN_IDENTITY ?= -`). An ad-hoc signature is a hash of the binary, so
 every rebuild looks like a new app: the grant in System Settings may still
 show as on but no longer applies, so the dictation key does nothing and text
-cannot be pasted. Switch Jot off and on again under Privacy & Security, or
+cannot be pasted. Switch Jott off and on again under Privacy & Security, or
 build with a stable identity:
 
 ```bash
@@ -1595,7 +1600,7 @@ which stay the same across builds, so grants carry over. The same reasoning is
 why the bundle ID (`BUNDLE_ID` in the `Makefile`) must not change casually: settings, the Application Support folder and permission
 grants all follow it.
 
-All builds use the hardened runtime and `Jot.entitlements`, which grants
+All builds use the hardened runtime and `Jott.entitlements`, which grants
 only audio input. Releases are signed with a Developer ID and notarized; see
 `DISTRIBUTING.md`.
 
@@ -1608,12 +1613,12 @@ These hold for every build. Each can be checked.
 | No networking code in the app | `make verify-privacy` (`Tools/verify-privacy.sh`): the app's executable imports no `URLSession`, `NSURLConnection`, CFNetwork HTTP or socket calls, Network.framework, BSD sockets or name lookups, and links no CFNetwork, Network or WebKit. `rg 'URLSession\|NWConnection\|import Network' Sources JotUI` finds nothing. The app opens two URLs in the browser, only when clicked: the credit link and the releases page. |
 | The update helper is the one exception, and holds nothing else | The same check: `Contents/Helpers/JotUpdater` links only Foundation, CoreFoundation, CFNetwork, Security, libSystem and the Swift runtime, and imports no audio capture, Accessibility, clipboard, Core Data or event code. It has two jobs, each with its own host list: updates talk only to the hosts in `UpdaterHosts`, and `fetch-model` (Polish's model, downloaded only when the user clicks Download) only to the hosts in `PolishModelHosts` (see "Updates"). No other executable code is in the bundle. |
 | The app names no model host | The same check: `strings` on the app's executable finds no `huggingface`, `hf.co` or `xethub`. The model's URLs and hosts are in `Updater/Core/PolishModelSources.swift`, which only the helper compiles; the app compiles the catalog (names, sizes, SHA-256) and the status file's type, which hold none. |
-| No libraries outside the system | `otool -L build/Jot.app/Contents/MacOS/Jot` lists only `/System/Library/` and `/usr/lib/` (`Tools/package.sh` fails a release otherwise). |
-| Only audio input is entitled | `codesign -d --entitlements - build/Jot.app` shows `com.apple.security.device.audio-input` and nothing else. |
-| Only two permissions asked for | `Info.plist` has exactly two usage strings, `NSMicrophoneUsageDescription` and `NSAccessibilityUsageDescription`. There is no Screen Recording code: `rg 'ScreenCaptureKit\|CGPreflightScreenCaptureAccess' Sources JotUI` finds nothing. Full Disk Access is never asked for; the user may grant it for "Your texting style" only, and Jot then reads only `~/Library/Messages/chat.db`, only sent rows, only after a click (`rg 'Library/Messages' Sources` finds `MessagesDatabase` alone). |
-| What is read from the target app | Its name and bundle identifier (`NSWorkspace.shared.frontmostApplication`, no permission). With "Use what's on screen" on (the default; UserDefaults `use_screen_context`), also the focused window's title and text and the focused field's text near the cursor and selection, through Accessibility only, when recording starts, within 80 ms, and right before each paste the 8 characters before the cursor and 2 after it (`readCursorEdges`), all in `Sources/ScreenContext/` (`rg 'AXUIElement' Sources` finds nothing else). Never Jot's own windows, password managers (`ScreenContextPolicy.deniedBundleIdentifiers`) or a secure field (nothing at all when one is focused). It lives in memory for one dictation: no history column, log line or event carries it (logs and acceptance events give its size and time only). |
+| No libraries outside the system | `otool -L build/Jott.app/Contents/MacOS/Jott` lists only `/System/Library/` and `/usr/lib/` (`Tools/package.sh` fails a release otherwise). |
+| Only audio input is entitled | `codesign -d --entitlements - build/Jott.app` shows `com.apple.security.device.audio-input` and nothing else. |
+| Only two permissions asked for | `Info.plist` has exactly two usage strings, `NSMicrophoneUsageDescription` and `NSAccessibilityUsageDescription`. There is no Screen Recording code: `rg 'ScreenCaptureKit\|CGPreflightScreenCaptureAccess' Sources JotUI` finds nothing. Full Disk Access is never asked for; the user may grant it for "Your texting style" only, and Jott then reads only `~/Library/Messages/chat.db`, only sent rows, only after a click (`rg 'Library/Messages' Sources` finds `MessagesDatabase` alone). |
+| What is read from the target app | Its name and bundle identifier (`NSWorkspace.shared.frontmostApplication`, no permission). With "Use what's on screen" on (the default; UserDefaults `use_screen_context`), also the focused window's title and text and the focused field's text near the cursor and selection, through Accessibility only, when recording starts, within 80 ms, and right before each paste the 8 characters before the cursor and 2 after it (`readCursorEdges`), all in `Sources/ScreenContext/` (`rg 'AXUIElement' Sources` finds nothing else). Never Jott's own windows, password managers (`ScreenContextPolicy.deniedBundleIdentifiers`) or a secure field (nothing at all when one is focused). It lives in memory for one dictation: no history column, log line or event carries it (logs and acceptance events give its size and time only). |
 | No dictated text in logs | Log lines carry timings, states and device names, never dictated text: `rg 'os_log' Sources`. |
-| Data stays in the user folder | History, audio and settings live under `~/Library/Application Support/Jot/` and the app's preferences. While recording, an `is-recording` file holding the start time exists in that folder, so other local tools can tell dictation is in progress (`AppState.recordingStateFlagURL()`). The texting style is `Style/style.json` in that folder (0700/0600), deleted with the folder by "Forget my style". |
+| Data stays in the user folder | History, audio and settings live under `~/Library/Application Support/Jott/` and the app's preferences. While recording, an `is-recording` file holding the start time exists in that folder, so other local tools can tell dictation is in progress (`AppState.recordingStateFlagURL()`). The texting style is `Style/style.json` in that folder (0700/0600), deleted with the folder by "Forget my style". |
 
 The only part of the build that uses the network is `make setup`
 (`Tools/bootstrap.sh`), which clones whisper.cpp at a pinned commit and
@@ -1640,16 +1645,16 @@ built from checked parts (never the API's URLs). Redirects are followed only
 to the hosts in `UpdaterHosts`: `api.github.com`, `github.com`,
 `release-assets.githubusercontent.com` and `objects.githubusercontent.com`,
 matched exactly. Each request uses a fresh ephemeral session: no cookies,
-cache or credentials, `User-Agent: Jot-Updater/<version>`, and
+cache or credentials, `User-Agent: Jott-Updater/<version>`, and
 `Accept-Language` pinned to `en` so the user's language is not sent. Every
 download has a size limit enforced while it arrives, and timeouts. Every
 string read from the network is checked (versions, names, hashes, sizes);
 downloaded strings never reach a shell, and tools run with argument arrays.
 
 **Release files.** Each release publishes, besides the disk image for new
-users: `Jot-<v>.update.zip`, the notarized, stapled app without its model
-files (about 4 MB); `Jot-<v>.full.zip`, the whole app (about 800 MB); and
-`Jot-<v>.update.json`: version, minimum macOS, the size and SHA-256 of both
+users: `Jott-<v>.update.zip`, the notarized, stapled app without its model
+files (about 4 MB); `Jott-<v>.full.zip`, the whole app (about 800 MB); and
+`Jott-<v>.update.json`: version, minimum macOS, the size and SHA-256 of both
 zips, and the name, size and SHA-256 of each model file. When the installed
 app's model files match, the helper downloads the small zip, unpacks it and
 clones the models from the installed app (APFS clones take no space).
@@ -1658,10 +1663,10 @@ image: mounting a downloaded image would expose the system's file system
 code to whatever it holds before any signature could be checked.
 
 **`JotUpdater check`** stages a verified update under
-`~/Library/Application Support/Jot/Updates/staged/` and writes
+`~/Library/Application Support/Jott/Updates/staged/` and writes
 `Updates/status.json`; it never touches the installed app. Before unpacking,
 it checks the zip's size and SHA-256 and its entry list (one top-level
-`Jot.app`, no absolute or `..` paths, no symbolic links), and `ditto`
+`Jott.app`, no absolute or `..` paths, no symbolic links), and `ditto`
 unpacks it without resource forks, extended attributes, quarantine or ACLs.
 If the app is somewhere it cannot replace (run from a temporary
 translocated copy, a read-only disk, a folder the user cannot write), it
@@ -1703,19 +1708,19 @@ again. The backup is removed after the new version's first launch; a `check`
 cleans up after an install that was interrupted.
 
 **The app's side** (`Sources/Updates/`) only starts the helper and reads its
-status file. With "Keep Jot up to date" on (`automatic_updates`, default
+status file. With "Keep Jott up to date" on (`automatic_updates`, default
 on), it runs `check` as a child process 20 seconds after launch and every 24
 hours. It installs only at a quiet moment: at launch, before anything else
 starts, or on "Restart to Update" (Settings and the menu bar menu), which
 waits until no dictation is recording, transcribing or being delivered
 (`AppState.isBusy`). An install started at launch is not retried
 automatically for 15 minutes, so a failing one cannot quit the app at every
-launch. Settings shows one sentence, always true: "Jot is up to date.",
+launch. Settings shows one sentence, always true: "Jott is up to date.",
 "Version X is ready. Restart to update.", "Updates are off for development
-builds.", "Couldn't check for updates.", "Jot can't update itself here.
+builds.", "Couldn't check for updates.", "Jott can't update itself here.
 Download the new version from the releases page." (its button opens the page
 in the browser through `NSWorkspace`), or after a rollback "Version X didn't
-start, so Jot stayed on Y."
+start, so Jott stayed on Y."
 
 **Polish's model (`JotUpdater fetch-model <name>`).** The helper's second
 job: downloading the language model Polish runs on the Mac, only when the
@@ -1738,7 +1743,7 @@ not overlap: release downloads stay GitHub-only and model downloads Hugging
 Face-only. Requests are made as for updates (fresh ephemeral session, the
 same two headers) plus `Range` to resume.
 
-Files go to `~/Library/Application Support/Jot/Models/<name>/<file>`. One
+Files go to `~/Library/Application Support/Jott/Models/<name>/<file>`. One
 fetch runs at a time (`Models/.lock`). Before anything is downloaded, the
 volume's free space for important use must cover the bytes still to
 download plus 2 GB, or the fetch stops with `not-enough-space`. Each file
@@ -1799,18 +1804,18 @@ uses ChatML); the repository holds no dictations, so the file is yours. `make ve
 
 `make acceptance` is an end-to-end check of the real app (43 scenarios, about
 six minutes; `ONLY=name,name` runs a few). `make acceptance-app` builds
-`build/acceptance/Jot.app`: the normal sources compiled with
+`build/acceptance/Jott.app`: the normal sources compiled with
 `-D JOT_ACCEPTANCE`, the same bundle ID, signed with the first Apple
 Development identity in the keychain. The extra code
 (`Sources/Acceptance/JotAcceptance.swift` and a few `#if JOT_ACCEPTANCE`
 hooks) writes an event log, replaces each finished recording with a prepared
 speech file, and answers commands through the same calls the window makes. A
 normal build contains none of it:
-`strings build/Jot.app/Contents/MacOS/Jot | grep -ci acceptance` prints 0. The runner (`Tools/Acceptance/`, a small app
+`strings build/Jott.app/Contents/MacOS/Jott | grep -ci acceptance` prints 0. The runner (`Tools/Acceptance/`, a small app
 with its own paste-target window) makes its speech files with `say -o`, which
 writes a file and plays nothing, then drives the app with simulated key
 presses and clicks on the pill and checks the log; results go to
-`build/acceptance/results.json`. For the run it quits any running Jot, mutes
+`build/acceptance/results.json`. For the run it quits any running Jott, mutes
 the sound output, and sets the app's data folder and settings aside, then puts
 all of it back; the acceptance app is deleted at the end. It needs
 Accessibility for the terminal it is started from, because it posts key

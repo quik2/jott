@@ -1,8 +1,8 @@
-# Jot brand
+# Jott brand
 
 ## Name
-The app is **Jot**. Everything a user reads says Jot, including the DMG
-background ("Drag Jot to Applications").
+The app is **Jott**. Everything a user reads says Jott, including the DMG
+background ("Drag Jott to Applications").
 
 ## Files
 - `generator/JotArt.swift` draws every asset in code; `./build.sh` runs it and
@@ -10,7 +10,7 @@ background ("Drag Jot to Applications").
   single source for everything below. There is no bitmap input.
 - `out/` is what the app build and `Tools/package.sh` use: `AppIcon.icns`,
   `AppIcon-1024.png` (also the README's icon), the menu bar templates in
-  `out/menubar/`, the DMG backgrounds, and `Jot.icon` (an Icon Composer bundle
+  `out/menubar/`, the DMG backgrounds, and `Jott.icon` (an Icon Composer bundle
   for macOS 26, with a dark appearance; not used by the build yet).
 - `out/jot-mark.svg` is the mark alone. `out/site/` holds web-ready copies:
   `favicon.svg`, `favicon-32.png`, `icon-64/192/256.png`,
@@ -63,7 +63,7 @@ vector PDF); set `isTemplate = true`.
 
 ## Using the icon
 **Do**
-- Use `out/AppIcon.icns` (or `out/Jot.icon` with an `Assets.car` on macOS 26) as it is.
+- Use `out/AppIcon.icns` (or `out/Jott.icon` with an `Assets.car` on macOS 26) as it is.
 - Keep the mark's proportions and the dot's place after the stroke. Use the
   dark variant (white stroke, aqua dot, charcoal tile) on dark surfaces where
   a tile is needed.

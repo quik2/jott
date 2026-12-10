@@ -117,7 +117,7 @@ enum PolishStep {
         return Result(text: cleaned, outcome: outcome, protected: ranges(of: protectedTexts, in: cleaned))
     }
 
-    /// Jot types plain text: the model's Markdown and HTML (`code`, **bold**,
+    /// Jott types plain text: the model's Markdown and HTML (`code`, **bold**,
     /// # headings, <li>) are removed unless the dictation itself had them.
     /// Lists stay as "1. " or "- " lines. `keepsCode`: the place shows
     /// Markdown (an AI assistant, a code editor), so `code` stays.

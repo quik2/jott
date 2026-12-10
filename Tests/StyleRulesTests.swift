@@ -109,11 +109,11 @@ enum StyleRulesTests {
     }
 
     private static func dictionaryWords() {
-        check("Jot is ready. Blue harbor is too.", casual: "Jot is ready. Blue harbor is too",
-              veryCasual: "Jot is ready. Blue Harbor is too", dictionary: ["Jot", "Blue Harbor"])
+        check("Jott is ready. Blue harbor is too.", casual: "Jott is ready. Blue harbor is too",
+              veryCasual: "Jott is ready. Blue Harbor is too", dictionary: ["Jott", "Blue Harbor"])
         check("MacOS updated.", casual: "MacOS updated", veryCasual: "macOS updated", dictionary: ["macOS"])
-        // Only whole words: "Jotting" is not the Dictionary word "Jot".
-        check("Jotting it down.", casual: "Jotting it down", veryCasual: "jotting it down", dictionary: ["Jot"])
+        // Only whole words: "Jotting" is not the Dictionary word "Jott".
+        check("Jotting it down.", casual: "Jotting it down", veryCasual: "jotting it down", dictionary: ["Jott"])
     }
 
     private static func names() {

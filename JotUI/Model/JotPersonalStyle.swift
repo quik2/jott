@@ -1,13 +1,13 @@
 import Foundation
 import Observation
 
-/// One of the user's own messages that Jot kept as an example.
+/// One of the user's own messages that Jott kept as an example.
 struct JotPersonalStyleExample: Identifiable, Equatable {
     let id: String
     let text: String
 }
 
-/// What Jot learned, as the Style page shows it.
+/// What Jott learned, as the Style page shows it.
 struct JotPersonalStyleSummary: Equatable {
     /// The plain-English description ("Writes in lowercase, ...").
     var description: String
@@ -21,17 +21,17 @@ struct JotPersonalStyleSummary: Equatable {
 /// "Your texting style" on the Style page. Each case is what the section
 /// shows; `learning` carries its one progress line.
 enum JotPersonalStyleState: Equatable {
-    /// Nothing learned. Jot has not looked at Messages and will not until the
+    /// Nothing learned. Jott has not looked at Messages and will not until the
     /// user clicks "Learn my texting style".
     case notLearned
-    /// macOS refused to open Messages' database: Jot needs Full Disk Access.
+    /// macOS refused to open Messages' database: Jott needs Full Disk Access.
     /// The card says so and offers "Allow access".
     case needsPermission
     /// After "Allow access": System Settings is open at Full Disk Access with
-    /// Jot's drag panel beside it, and Jot checks every second whether it can
+    /// Jott's drag panel beside it, and Jott checks every second whether it can
     /// open the database; learning starts by itself once it can.
-    /// `restartSuggested` once the user came back to Jot and it still could
-    /// not: macOS may apply the switch only after Jot restarts.
+    /// `restartSuggested` once the user came back to Jott and it still could
+    /// not: macOS may apply the switch only after Jott restarts.
     case waitingForAccess(restartSuggested: Bool)
     case learning(String)
     case learned(JotPersonalStyleSummary)
@@ -54,17 +54,17 @@ protocol JotPersonalStyleServicing: AnyObject, Observable {
     func learn()
     /// "Allow access" and "Open System Settings": System Settings at Privacy
     /// & Security > Full Disk Access plus the drag panel, then
-    /// `waitingForAccess` until Jot can open the database, then `learn()`.
+    /// `waitingForAccess` until Jott can open the database, then `learn()`.
     func allowAccess()
-    /// "Restart Jot": quits and reopens Jot, which carries on waiting (or
+    /// "Restart Jott": quits and reopens Jott, which carries on waiting (or
     /// learns) at launch. For a switch macOS applies only to a fresh copy.
     func restart()
     /// Back to the saved style (or the start) from any other state; stops waiting.
     func showSaved()
-    /// The section came on or went off screen; Jot checks for access only
+    /// The section came on or went off screen; Jott checks for access only
     /// while the section or the drag panel can be seen.
     func setSectionVisible(_ visible: Bool)
-    /// Deletes everything Jot kept.
+    /// Deletes everything Jott kept.
     func forget()
     func removeExample(_ id: JotPersonalStyleExample.ID)
 }

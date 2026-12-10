@@ -143,7 +143,7 @@ private struct JotSettingsSidebar: View {
     }
 }
 
-/// "Jot 0.3.0" and a Credits link that shows who made the engines.
+/// "Jott 0.3.0" and a Credits link that shows who made the engines.
 private struct JotSettingsAboutLine: View {
     @Environment(JotServices.self) private var services
     @State private var showingCredits = false
@@ -151,7 +151,7 @@ private struct JotSettingsAboutLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Jot \(services.settings.appVersion)")
+            Text("Jott \(services.settings.appVersion)")
                 .foregroundStyle(JotColor.tertiary)
                 .textSelection(.enabled)
             Button("Credits") { showingCredits.toggle() }

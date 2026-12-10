@@ -12,7 +12,7 @@ struct JotSettingsMicrophone: View {
 
     var body: some View {
         JotSettingsPage(section: .microphone) {
-            JotSettingsGroup(footer: "Automatic avoids Bluetooth headsets. Jot opens the microphone only while you dictate or test it.") {
+            JotSettingsGroup(footer: "Automatic avoids Bluetooth headsets. Jott opens the microphone only while you dictate or test it.") {
                 JotSettingsRow("Input") {
                     microphonePicker
                 }
@@ -37,7 +37,7 @@ struct JotSettingsMicrophone: View {
 }
 
 /// "Test microphone": the meter lights only between Test and Stop (or five
-/// seconds), and says afterwards whether Jot heard anything.
+/// seconds), and says afterwards whether Jott heard anything.
 struct JotMicrophoneTestRow: View {
     let windowVisible: Bool
 
@@ -53,7 +53,7 @@ struct JotMicrophoneTestRow: View {
 
     var body: some View {
         let denied = services.permissions.microphone == .denied
-        JotSettingsRow("Test microphone", subtitle: denied ? "Jot isn\u{2019}t allowed to use the microphone." : subtitle) {
+        JotSettingsRow("Test microphone", subtitle: denied ? "Jott isn\u{2019}t allowed to use the microphone." : subtitle) {
             HStack(spacing: 14) {
                 if denied {
                     Button("Open System Settings") { services.permissions.openMicrophoneSettings() }
@@ -70,7 +70,7 @@ struct JotMicrophoneTestRow: View {
             }
         }
         .background {
-            // Only while testing: watches the level for "Jot can hear you".
+            // Only while testing: watches the level for "Jott can hear you".
             if phase == .testing {
                 JotHearingProbe(source: services.inputLevel) { heardDuringTest = true }
             }
@@ -84,10 +84,10 @@ struct JotMicrophoneTestRow: View {
 
     private var subtitle: String {
         switch phase {
-        case .idle: return "Check that Jot can hear you."
+        case .idle: return "Check that Jott can hear you."
         case .testing: return "Say something\u{2026}"
-        case .heard: return "Jot can hear you."
-        case .silent: return "Jot heard nothing. Try another input."
+        case .heard: return "Jott can hear you."
+        case .silent: return "Jott heard nothing. Try another input."
         }
     }
 

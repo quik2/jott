@@ -1,12 +1,24 @@
 import AppKit
 import Combine
+import ServiceManagement
 import SwiftUI
+import os.log
 
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
+    /// First, before any property below opens the app's data folder (the
+    /// history store, Polish, updates): a copy that was called Jot moves
+    /// `Application Support/Jot` to its new name (`AppDataMigration`).
+    /// Properties are set in order, so this runs before `appState` exists.
+    /// The acceptance build never moves the user's data.
+    #if JOT_ACCEPTANCE
+    private let dataMigration = AppDataMigration.Outcome.nothingToMove
+    #else
+    private let dataMigration = AppDelegate.migrateDataFolder()
+    #endif
     let appState = AppState()
 
-    // The Jot window and first-run setup (JotUI) talk to the app through
+    // The Jott window and first-run setup (JotUI) talk to the app through
     // these adapters (Sources/JotBridge). One set for the whole app, so every
     // window sees the same live state.
     private lazy var history = JotHistoryAdapter(appState: appState)
@@ -31,15 +43,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables: [AnyCancellable] = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // The one font registration: Figtree for the Jot window, the setup
+        // The one font registration: Figtree for the Jott window, the setup
         // and the pill (FlowPillFonts sees it is already there). Before any
         // window exists.
         FigtreeRegistrar.register(from: Bundle.main.resourceURL?.appendingPathComponent("Fonts"))
         // The settings adapter applies the stored accent colour as it is
         // made; make it now, so the pill never draws in a stale colour.
         _ = settings
-        // Style > Your texting style. Reads only Jot's own saved style now;
-        // Messages is opened only when the user asks Jot to learn.
+        // Style > Your texting style. Reads only Jott's own saved style now;
+        // Messages is opened only when the user asks Jott to learn.
         JotPersonalStyleHooks.service = PersonalStyleController.shared
     }
 
@@ -110,7 +122,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if !AXIsProcessTrusted() {
                 appState.showAccessibilityAlert()
             }
-            // Back from "Restart Jot" or System Settings' "Quit & Reopen" while
+            // Back from "Restart Jott" or System Settings' "Quit & Reopen" while
             // allowing Full Disk Access for the texting style: carry on.
             PersonalStyleController.shared.resumeAtLaunch()
         }
@@ -147,7 +159,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// One controller for the app's life; `show(section:)` reuses it.
-    /// Closing the window only hides it; Jot stays in the Dock.
+    /// Closing the window only hides it; Jott stays in the Dock.
     func showMainWindow(section: JotSection) {
         mainWindowController().show(section: section)
     }
@@ -205,5 +217,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted() {
             appState.showAccessibilityAlert()
         }
+    }
+}
+
+extension AppDelegate {
+    /// Moves Jot's data folder to Jott's (see `dataMigration`). After a move,
+    /// an "Open at login" that was on is registered again, so the login item
+    /// points at this copy rather than the old app.
+    nonisolated static func migrateDataFolder() -> AppDataMigration.Outcome {
+        let outcome = AppDataMigration.atLaunch()
+        os_log(.default, log: OSLog(subsystem: AppName.bundleIdentifier, category: "Launch"),
+               "data folder migration: %{public}@", String(describing: outcome))
+        if outcome == .moved, SMAppService.mainApp.status == .enabled {
+            try? SMAppService.mainApp.register()
+        }
+        return outcome
     }
 }

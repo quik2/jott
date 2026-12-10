@@ -1,11 +1,11 @@
 import AppKit
 import Foundation
 
-/// `make acceptance`: drives the acceptance build of Jot with synthetic key
+/// `make acceptance`: drives the acceptance build of Jott with synthetic key
 /// presses and clicks into this process's own window, and checks what comes
 /// out (the pasted text, the app's event log, its history).
 ///
-///   JotAcceptanceRunner --app build/acceptance/Jot.app --source <repo> [--only a,b]
+///   JotAcceptanceRunner --app build/acceptance/Jott.app --source <repo> [--only a,b]
 ///   JotAcceptanceRunner --accuracy --source <repo>     (offline word error rate)
 ///
 /// Prints a pass/fail table and exits 1 if anything failed. Results also go
@@ -47,7 +47,7 @@ enum RunnerMain {
         }
 
         guard let appPath else {
-            log("usage: JotAcceptanceRunner --app <Jot.app> [--source <repo>] [--only names]")
+            log("usage: JotAcceptanceRunner --app <Jott.app> [--source <repo>] [--only names]")
             exit(64)
         }
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {

@@ -735,7 +735,7 @@ enum PersonalStyleTests {
 
     private static func pipelineOtherAppsUnchanged() {
         // For every other kind of app, any Style and a replacement in the
-        // text, the result is byte for byte what Jot typed before the
+        // text, the result is byte for byte what Jott typed before the
         // texting style: Style alone.
         let replacements = [DictionaryReplacement(heard: "my address", written: "1 Right Now Lane, I'm in Flat 2.")]
         let dictionary = ["Don't Panic"]
@@ -1030,18 +1030,18 @@ enum PersonalStyleTests {
         TestSupport.expectEqual(setup.check(readable: true, now: start + 1), .none)
     }
 
-    /// Back in Jot without access suggests a restart; the next working check
+    /// Back in Jott without access suggests a restart; the next working check
     /// still learns; an hour without access stops the checks.
     private static func accessSetupRestartAndStop() {
         let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var setup = PersonalStyleAccessSetup()
         _ = setup.allowAccess(readable: false, now: start)
-        // Jot becoming active without having left (at launch) is not a return.
+        // Jott becoming active without having left (at launch) is not a return.
         TestSupport.expectEqual(setup.returnedToJot(readable: false, now: start + 1), .none)
-        TestSupport.expect(!setup.restartSuggested, "no restart line before leaving Jot")
+        TestSupport.expect(!setup.restartSuggested, "no restart line before leaving Jott")
         setup.jotResigned()
         TestSupport.expectEqual(setup.returnedToJot(readable: false, now: start + 20), .none)
-        TestSupport.expect(setup.restartSuggested, "back in Jot without access suggests a restart")
+        TestSupport.expect(setup.restartSuggested, "back in Jott without access suggests a restart")
         TestSupport.expect(setup.isWaiting, "and keeps waiting")
         TestSupport.expectEqual(setup.check(readable: true, now: start + 21), .learn)
         TestSupport.expect(!setup.restartSuggested, "learning clears the restart line")
@@ -1059,7 +1059,7 @@ enum PersonalStyleTests {
         TestSupport.expectEqual(setup.allowAccess(readable: false, now: start + 6), .openSettings)
         TestSupport.expect(!setup.restartSuggested, "a fresh start hides the restart line")
         TestSupport.expectEqual(setup.returnedToJot(readable: false, now: start + 7), .none)
-        TestSupport.expect(!setup.restartSuggested, "and needs leaving Jot again")
+        TestSupport.expect(!setup.restartSuggested, "and needs leaving Jott again")
 
         // Resigning while idle means nothing.
         setup.cancel()
@@ -1083,7 +1083,7 @@ enum PersonalStyleTests {
         TestSupport.expectEqual(result.resume, .nothing)
         TestSupport.expectEqual(result.setup.phase, .idle)
 
-        // "Quit & Reopen" after switching Jot on: learn.
+        // "Quit & Reopen" after switching Jott on: learn.
         result = PersonalStyleAccessSetup.resume(requestedAt: now - 30, now: now, readable: true)
         TestSupport.expectEqual(result.resume, .learn)
         TestSupport.expectEqual(result.setup.phase, .idle)
@@ -1094,7 +1094,7 @@ enum PersonalStyleTests {
         TestSupport.expectEqual(result.setup.phase, .waiting(since: now - 30))
         TestSupport.expect(!result.setup.restartSuggested, "a fresh copy has nothing to restart for yet")
         var setup = result.setup
-        // Launching makes Jot active: not a return from System Settings.
+        // Launching makes Jott active: not a return from System Settings.
         TestSupport.expectEqual(setup.returnedToJot(readable: false, now: now), .none)
         TestSupport.expect(!setup.restartSuggested, "no restart line straight after a restart")
         TestSupport.expectEqual(setup.check(readable: true, now: now + 1), .learn)

@@ -1,4 +1,4 @@
-# Contributing to Jot
+# Contributing to Jott
 
 Thank you for helping. This page covers building, the rules every change must
 keep, and what a good pull request looks like. For how the code fits
@@ -12,7 +12,7 @@ git, and CMake (`brew install cmake`).
 
 ```bash
 make setup    # once: fetches whisper.cpp and the two model files
-make          # builds build/Jot.app
+make          # builds build/Jott.app
 make run      # builds and opens it
 make check    # type-checks, runs the tests, validates plists and scripts, verify-privacy
 ```
@@ -29,7 +29,7 @@ make CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"
 ```
 
 With the default ad-hoc signature, macOS treats each build as a new app, and
-you may have to switch Jot off and on again under Privacy & Security.
+you may have to switch Jott off and on again under Privacy & Security.
 
 ## Rules a change must keep
 
@@ -42,7 +42,7 @@ These are not preferences. A pull request that breaks one will not be merged.
   networking symbols, and the helper imports no microphone, Accessibility,
   clipboard or history code. `make setup` is the only build step that uses the
   network.
-- **No new permissions.** Jot asks for Microphone and Accessibility, nothing
+- **No new permissions.** Jott asks for Microphone and Accessibility, nothing
   else. Full Disk Access is used only by the opt-in "Your texting style", only
   to read Messages' database, and only after the user grants it themselves.
   It never asks for Screen Recording and never takes screenshots.
@@ -51,7 +51,7 @@ These are not preferences. A pull request that breaks one will not be merged.
   focused window's title and text and the focused field's text near the
   cursor, through Accessibility, when recording starts, within a fixed time
   budget. It never reads a secure field (nothing at all while one is
-  focused), Jot itself or the password managers in
+  focused), Jott itself or the password managers in
   `ScreenContextPolicy.deniedBundleIdentifiers`. The text is used for that one
   dictation (names for Whisper's prompt, and the context block Polish
   sees) and is never written to history, logs, disk or test fixtures; logs
@@ -71,7 +71,7 @@ These are not preferences. A pull request that breaks one will not be merged.
   rewrite, runaway length, a replacement's text lost), and then the
   rule-cleaned text is typed. The model has no network
   access, is downloaded by the update helper only when the user clicks
-  Download, and Jot types exactly the rule-cleaned text whenever Polish is
+  Download, and Jott types exactly the rule-cleaned text whenever Polish is
   off, missing, late or refused. A change that lets the model's text reach the
   user any other way is wrong.
 - **Nothing needs an account.** No sign-in, key or server.
@@ -121,7 +121,7 @@ pill clicks, using prepared speech files in place of the microphone, then
 checks the app's event log. It needs an Apple Development signing identity in
 your keychain, the Microphone and Accessibility permissions for that build,
 and Accessibility for the terminal you run it from, because it posts key
-events. It quits any running Jot, mutes the sound output and sets your
+events. It quits any running Jott, mutes the sound output and sets your
 history and settings aside for the run, then puts them all back. Run one
 scenario with `ONLY=name`; the scenario names are in `Scenarios.all` in
 `Tools/Acceptance/Scenarios.swift`, and the results are written to
@@ -151,7 +151,7 @@ replace trying the change by hand in the real app.
   need a manual test in the real app; list the exact steps.
 - Runs `make updater-test` for any change in `Updater/` or `Sources/Updates/`
   (it builds stand-in apps and a local server; it never contacts GitHub or
-  touches your installed Jot).
+  touches your installed Jott).
 - Calls out anything touching storage, permissions, the clipboard or signing.
 - Includes screenshots for visual changes, with made-up content only.
 - Updates `docs/DESIGN.md` when it changes a decision described there.
@@ -161,7 +161,7 @@ personal data in tests, issues or pull requests.
 
 ## Reporting a problem
 
-Open an issue with your Jot version (shown in Settings), macOS version, Mac
+Open an issue with your Jott version (shown in Settings), macOS version, Mac
 model, the microphone you use, what you expected and what happened.
 
 ## License

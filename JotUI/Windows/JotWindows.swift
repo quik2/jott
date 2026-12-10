@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // AppKit window hosts, matching how the app already presents windows
-// (NSWindow + hosting). Jot is an ordinary Dock app: closing a window only
-// hides it, Jot keeps running in the Dock and the menu bar, and clicking the
+// (NSWindow + hosting). Jott is an ordinary Dock app: closing a window only
+// hides it, Jott keeps running in the Dock and the menu bar, and clicking the
 // Dock icon brings the main window back (AppDelegate.applicationShouldHandleReopen).
 
 /// The main window: unified toolbar, transparent titlebar, collapsible sidebar.
@@ -29,7 +29,7 @@ final class JotMainWindowController: NSWindowController, NSWindowDelegate {
         let window = JotWindowHooks.makeWindow(NSRect(origin: .zero, size: JotMetric.mainDefaultSize),
                                                  [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.contentViewController = hosting
-        window.title = "Jot"
+        window.title = "Jott"
         window.titlebarAppearsTransparent = true
         // Translucent: what's behind the window shows through the backdrop.
         window.isOpaque = false
@@ -156,7 +156,7 @@ final class JotSetupWindowController: NSWindowController, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.title = "Welcome to Jot"
+        window.title = "Welcome to Jott"
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -204,7 +204,7 @@ enum JotWindowHooks {
     }
 }
 
-/// The Appearance setting (toolbar button) on one Jot window. Only the
+/// The Appearance setting (toolbar button) on one Jott window. Only the
 /// window's own `appearance` is set (its sheets, alerts and menus inherit it), never
 /// `NSApp.appearance` (the floating pill is always dark on its own and must
 /// not depend on it). A forced Light or Dark keeps

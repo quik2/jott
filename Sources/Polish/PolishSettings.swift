@@ -3,7 +3,7 @@ import Foundation
 /// The Polish setting and the decisions that follow from it. Pure; the test
 /// runner compiles this file (with `Updater/Core/PolishModelCatalog.swift`).
 enum PolishMode: String, CaseIterable {
-    /// Jot types the rule-cleaned text, exactly as before Polish existed.
+    /// Jott types the rule-cleaned text, exactly as before Polish existed.
     case off
     /// Gemma 4 E4B.
     case on

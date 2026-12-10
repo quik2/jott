@@ -46,8 +46,8 @@ enum WhisperSettingsTests {
         TestSupport.expect(WhisperSettings.initialPrompt(fromVocabulary: " ,\n; ") == nil, "Separators only give no prompt")
 
         // One ordinary, punctuated sentence, never a bare list.
-        TestSupport.expectEqual(WhisperSettings.initialPrompt(fromVocabulary: "Jot"), "I talked about Jot.")
-        TestSupport.expectEqual(WhisperSettings.initialPrompt(fromVocabulary: "Jot\nSlack"), "I talked about Jot and Slack.")
+        TestSupport.expectEqual(WhisperSettings.initialPrompt(fromVocabulary: "Jott"), "I talked about Jott.")
+        TestSupport.expectEqual(WhisperSettings.initialPrompt(fromVocabulary: "Jott\nSlack"), "I talked about Jott and Slack.")
         TestSupport.expectEqual(
             WhisperSettings.initialPrompt(fromVocabulary: "Quillwort, Brannick\nZephyrine; quillwort"),
             "I talked about Quillwort, Brannick and Zephyrine."

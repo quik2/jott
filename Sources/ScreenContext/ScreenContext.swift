@@ -59,7 +59,7 @@ enum ScreenContextPolicy {
         "com.proton.pass",
     ]
 
-    /// Whether an app may be read at all: never Jot itself, never an app
+    /// Whether an app may be read at all: never Jott itself, never an app
     /// without a bundle identifier, never a password manager.
     static func allows(bundleIdentifier: String?, ownBundleIdentifier: String?) -> Bool {
         guard let id = bundleIdentifier?.lowercased(), !id.isEmpty else { return false }

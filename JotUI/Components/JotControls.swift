@@ -349,7 +349,7 @@ struct JotAppIcon: View {
     }
 }
 
-/// The app's own icon (the running app's icon, which is Jot's once integrated).
+/// The app's own icon (the running app's icon, which is Jott's once integrated).
 struct JotAppIconImage: View {
     var size: CGFloat
 

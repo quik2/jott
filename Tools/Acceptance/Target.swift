@@ -1,7 +1,7 @@
 import AppKit
 
 /// The runner's own paste target: a small window with a text view, placed
-/// in the top-left corner (away from the pill and from Jot's window). Jot
+/// in the top-left corner (away from the pill and from Jott's window). Jott
 /// pastes into whatever app is in front, so before each scenario this window
 /// is made frontmost and key; nothing is ever pasted into another app.
 @MainActor
@@ -13,7 +13,7 @@ final class PasteTarget {
         let screen = NSScreen.screens.first?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = CGRect(x: screen.minX + 24, y: screen.maxY - 24 - 280, width: 460, height: 280)
         window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.title = "Jot acceptance: paste target"
+        window.title = "Jott acceptance: paste target"
         window.isReleasedWhenClosed = false
         let scroll = NSScrollView(frame: CGRect(origin: .zero, size: frame.size))
         scroll.autoresizingMask = [.width, .height]
@@ -59,7 +59,7 @@ final class PasteTarget {
 }
 
 /// Esc in a text view opens the completion list; the scenarios press Esc
-/// while Jot does not take it (a hold dictation), so it must do nothing here.
+/// while Jott does not take it (a hold dictation), so it must do nothing here.
 final class QuietTextView: NSTextView {
     override func complete(_ sender: Any?) {}
     override func cancelOperation(_ sender: Any?) {}

@@ -4,7 +4,7 @@ import Foundation
 /// from dictionary words, and dictionary words from names. Read from the
 /// system's word list (`/usr/share/dict/words`, Webster's Second, and
 /// `propernames`), which every Mac has; empty when it is missing, and then
-/// Jot simply lists no coinages and keeps fewer examples.
+/// Jott simply lists no coinages and keeps fewer examples.
 struct PersonalStyleLexicon: Sendable {
     /// Lower-case words.
     let words: Set<String>
@@ -74,7 +74,7 @@ enum PersonalStyleFingerprinting {
     /// same conversation count as one thought sent in pieces.
     static let splitSeconds: TimeInterval = 60
 
-    /// Texting abbreviations Jot looks for, with the phrase each stands for
+    /// Texting abbreviations Jott looks for, with the phrase each stands for
     /// when it stands for exactly one (lower case, apostrophes as typed).
     static let abbreviations: [(String, String?)] = [
         ("rn", "right now"), ("tmrw", "tomorrow"), ("tmr", "tomorrow"), ("tmw", "tomorrow"),

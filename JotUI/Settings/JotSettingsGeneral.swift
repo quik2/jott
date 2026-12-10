@@ -19,7 +19,7 @@ struct JotSettingsGeneral: View {
                     JotSettingsSwitch(label: "Sounds", isOn: settings.binding(\.soundsEnabled))
                 }
                 JotSettingsDivider()
-                JotSettingsRow("Open at login", subtitle: "Jot starts when you log in to this Mac.") {
+                JotSettingsRow("Open at login", subtitle: "Jott starts when you log in to this Mac.") {
                     JotSettingsSwitch(label: "Open at login", isOn: settings.binding(\.openAtLogin))
                 }
             }

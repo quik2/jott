@@ -2,10 +2,10 @@ import Darwin
 import Foundation
 import FoundationModels
 
-/// Runs Jot's real Polish code (rules, the context, the in-process model and
+/// Runs Jott's real Polish code (rules, the context, the in-process model and
 /// the guard) over a JSONL file and prints the
 /// study's scores for the raw text, the rule-cleaned text, the model's
-/// reply and what Jot would type. `make polish-eval`.
+/// reply and what Jott would type. `make polish-eval`.
 ///
 ///   PolishEval --model <gguf> [--draft <gguf>] --input <jsonl> [--glossary <file>]
 ///              [--out <jsonl>] [--limit N] [--chunk N] [--draft-max N] [--context-length N]

@@ -28,13 +28,13 @@ final class PersonalStyleController: JotPersonalStyleServicing {
     @ObservationIgnored private var sectionVisible = false
     @ObservationIgnored private var checkTimer: Timer?
     @ObservationIgnored private var activationObservers: [NSObjectProtocol] = []
-    /// Shows the main window on the Writing page and brings Jot forward. Set by the app delegate.
+    /// Shows the main window on the Writing page and brings Jott forward. Set by the app delegate.
     @ObservationIgnored var showStylePage: (() -> Void)?
 
     /// Privacy & Security > Full Disk Access.
     static let fullDiskAccessURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
-    /// Reads only Jot's own saved style, never Messages.
+    /// Reads only Jott's own saved style, never Messages.
     init(library: PersonalStyleLibrary, defaults: UserDefaults = .standard) {
         self.library = library
         pending = PersonalStyleAccessPending(defaults: defaults)
@@ -60,7 +60,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
             return
         case .failed:
             pending.clear()
-            state = .failed("Jot couldn\u{2019}t open your messages.")
+            state = .failed("Jott couldn\u{2019}t open your messages.")
             return
         case .readable:
             break
@@ -95,7 +95,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
             hasSavedStyle = false
             state = .notLearned
         } catch {
-            state = .failed("Jot couldn\u{2019}t delete its summary. Try again.")
+            state = .failed("Jott couldn\u{2019}t delete its summary. Try again.")
         }
     }
 
@@ -136,7 +136,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
     }
 
     /// At launch: if the user started the walk-through within the hour (and
-    /// then quit, restarted Jot or used System Settings' "Quit & Reopen"),
+    /// then quit, restarted Jott or used System Settings' "Quit & Reopen"),
     /// show the Style page and learn, or keep waiting.
     func resumeAtLaunch() {
         let (setup, resume) = PersonalStyleAccessSetup.resume(
@@ -196,7 +196,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
     }
 
     /// Checks once a second while waiting and the panel or the section can be
-    /// seen; listens for Jot coming back to the front while waiting.
+    /// seen; listens for Jott coming back to the front while waiting.
     private func updateChecking() {
         let shouldCheck = access.shouldCheck(panelOpen: JotAccessHelperPanel.shared.isVisible,
                                              sectionVisible: sectionVisible)
@@ -227,7 +227,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
         }
     }
 
-    /// Starts a small shell that waits for this copy of Jot to quit (for at
+    /// Starts a small shell that waits for this copy of Jott to quit (for at
     /// most 20 s, in case the quit is cancelled) and then opens it again.
     private static func relaunchAfterQuit() -> Bool {
         let process = Process()
@@ -270,7 +270,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
             do {
                 try library.store.save(profile)
             } catch {
-                state = .failed("Jot couldn\u{2019}t save what it learned.")
+                state = .failed("Jott couldn\u{2019}t save what it learned.")
                 return
             }
             library.replace(with: profile)
@@ -288,7 +288,7 @@ final class PersonalStyleController: JotPersonalStyleServicing {
         do {
             read = try MessagesDatabase.readSentMessages(progress: progress)
         } catch {
-            return .failed("Jot couldn\u{2019}t read your messages.")
+            return .failed("Jott couldn\u{2019}t read your messages.")
         }
         let result = PersonalStyleLearner.learn(
             from: read.messages, lexicon: .system(), embedder: library.sentenceEmbedder, now: Date(),
@@ -298,8 +298,8 @@ final class PersonalStyleController: JotPersonalStyleServicing {
             return .learned(profile)
         case .failure(.tooFewMessages(let count)):
             return .failed(count == 0
-                ? "Jot found no sent messages to learn from."
-                : "Jot found only \(count) sent messages. It needs at least \(PersonalStyleLearner.minimumMessages) to learn your style.")
+                ? "Jott found no sent messages to learn from."
+                : "Jott found only \(count) sent messages. It needs at least \(PersonalStyleLearner.minimumMessages) to learn your style.")
         }
     }
 

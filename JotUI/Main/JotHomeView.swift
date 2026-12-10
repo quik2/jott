@@ -289,7 +289,7 @@ struct JotFirstRunCard: View {
             }
             .font(JotFont.make(.heading, .bold))
             .foregroundStyle(JotColor.primary)
-            Text("Let go and Jot types what you said into whatever app you\u{2019}re in.")
+            Text("Let go and Jott types what you said into whatever app you\u{2019}re in.")
                 .font(JotFont.make(.body))
                 .foregroundStyle(JotColor.secondary)
                 .fixedSize(horizontal: false, vertical: true)

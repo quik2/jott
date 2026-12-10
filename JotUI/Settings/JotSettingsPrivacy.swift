@@ -51,7 +51,7 @@ struct JotSettingsPrivacy: View {
     }
 }
 
-/// The one summary: what Jot keeps, and the one thing that goes online.
+/// The one summary: what Jott keeps, and the one thing that goes online.
 private struct JotPrivacySummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -67,7 +67,7 @@ private struct JotPrivacySummary: View {
                 line("waveform", "What you say is turned into text on this Mac.")
                 line("internaldrive", "History, your Dictionary and your texting style are stored only here.")
                 line("eye.slash", "What\u{2019}s on screen is used for one dictation, then forgotten.")
-                line("arrow.down.circle", "Only Jot\u{2019}s helper goes online: for updates and the Polish model.")
+                line("arrow.down.circle", "Only Jott\u{2019}s helper goes online: for updates and the Polish model.")
             }
         }
         .padding(.horizontal, JotMetric.cardPaddingH)
@@ -98,7 +98,7 @@ private struct JotForgetTextingStyleRow: View {
 
     var body: some View {
         JotSettingsRow("Forget my texting style",
-                       subtitle: service.hasSavedStyle ? "Deletes what Jot learned. Your messages aren\u{2019}t touched."
+                       subtitle: service.hasSavedStyle ? "Deletes what Jott learned. Your messages aren\u{2019}t touched."
                                                        : "Nothing learned yet.") {
             Button { confirming = true } label: {
                 Text("Forget\u{2026}").foregroundStyle(service.hasSavedStyle ? JotColor.destructive : JotColor.tertiary)
@@ -113,7 +113,7 @@ private struct JotForgetTextingStyleRow: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Jot deletes the summary and the examples it kept. Your messages are not touched.")
+            Text("Jott deletes the summary and the examples it kept. Your messages are not touched.")
         }
     }
 }
@@ -130,8 +130,8 @@ private struct JotUpdatesGroup: View {
                 JotSettingsRow("Updates", subtitle: message) { action }
             }
             JotSettingsAdvanced(expanded: !updates.automaticUpdates) {
-                JotSettingsRow("Keep Jot up to date", subtitle: "Checks GitHub once a day and installs new versions.") {
-                    JotSettingsSwitch(label: "Keep Jot up to date",
+                JotSettingsRow("Keep Jott up to date", subtitle: "Checks GitHub once a day and installs new versions.") {
+                    JotSettingsSwitch(label: "Keep Jott up to date",
                                       isOn: Binding(get: { updates.automaticUpdates },
                                                     set: { updates.automaticUpdates = $0 }))
                 }
@@ -142,7 +142,7 @@ private struct JotUpdatesGroup: View {
     private var message: String {
         if updates.isChecking { return "Checking for updates\u{2026}" }
         if let status = updates.status { return status.message }
-        return updates.automaticUpdates ? "Jot checks for new versions once a day." : "Automatic updates are off."
+        return updates.automaticUpdates ? "Jott checks for new versions once a day." : "Automatic updates are off."
     }
 
     @ViewBuilder private var action: some View {

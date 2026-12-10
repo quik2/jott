@@ -92,7 +92,7 @@ final class PolishLlama {
     private(set) var speed = PolishDrafting.Speed()
 
     private static let backend: Void = {
-        llama_log_set({ _, _, _ in }, nil)  // llama.cpp's own log could include prompt text; Jot logs no text
+        llama_log_set({ _, _, _ in }, nil)  // llama.cpp's own log could include prompt text; Jott logs no text
         llama_backend_init()
     }()
 

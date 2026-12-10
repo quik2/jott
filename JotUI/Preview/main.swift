@@ -360,7 +360,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit Jot Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Jott Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem()
@@ -386,7 +386,7 @@ extension MockActivity {
     func simulateTranscript(_ text: String) { completeImmediately(text) }
 }
 
-/// Stand-ins for "the app behind Jot", drawn inside the window for QA captures.
+/// Stand-ins for "the app behind Jott", drawn inside the window for QA captures.
 enum PreviewBackdrop {
     nonisolated(unsafe) static var current: String?
 

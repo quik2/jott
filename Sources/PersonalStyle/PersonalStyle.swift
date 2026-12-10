@@ -1,6 +1,6 @@
 import Foundation
 
-// "Your texting style" (docs/DESIGN.md): what Jot learns, once and on this
+// "Your texting style" (docs/DESIGN.md): what Jott learns, once and on this
 // Mac, from the messages the user sent in Messages, and the hint it gives
 // Polish when a dictation goes into a messaging app.
 //
@@ -38,7 +38,7 @@ struct PersonalStyleAbbreviation: Codable, Equatable, Sendable {
     var rate: Double?
 }
 
-/// The numbers Jot learns from the sent messages. Every share is 0...1.
+/// The numbers Jott learns from the sent messages. Every share is 0...1.
 struct PersonalStyleFingerprint: Codable, Equatable, Sendable {
     /// How many messages were analysed (after filtering).
     var messageCount: Int
@@ -68,7 +68,7 @@ struct PersonalStyleFingerprint: Codable, Equatable, Sendable {
     /// Abbreviations from the curated list the user writes, most first.
     var abbreviations: [PersonalStyleAbbreviation]
     /// Other words the user writes often that are in no dictionary ("haha",
-    /// "yesss"). Names are excluded as far as Jot can tell.
+    /// "yesss"). Names are excluded as far as Jott can tell.
     var frequentWords: [PersonalStyleCount]
     /// Words per message.
     var medianWords: Double
@@ -132,7 +132,7 @@ struct PersonalStyleExample: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// Everything Jot keeps: the numbers, the sentence for Polish, the examples
+/// Everything Jott keeps: the numbers, the sentence for Polish, the examples
 /// and when they were learned. Never the database or the other messages.
 struct PersonalStyleProfile: Codable, Equatable, Sendable {
     var learnedAt: Date
@@ -195,7 +195,7 @@ enum PersonalStyleHints {
 
     // Thresholds for the switches. A habit is settled only when the user
     // does it nearly always (at least `settledAt`) or nearly never (at most
-    // `settledNeverAt`), over at least `minimumUses` chances, so Jot never
+    // `settledNeverAt`), over at least `minimumUses` chances, so Jott never
     // imposes a habit they only sometimes have, and the Writing page's Style
     // decides the rest.
     static let settledAt = 0.9

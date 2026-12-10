@@ -5,7 +5,7 @@ import os
 private let screenContextLog = OSLog(subsystem: AppName.bundleIdentifier, category: "screen-context")
 
 /// Reads "what's on screen" in the app the user dictates into, through the
-/// Accessibility permission Jot already has for pasting (never Screen
+/// Accessibility permission Jott already has for pasting (never Screen
 /// Recording). App only; the rules it follows are in `ScreenContext.swift`.
 ///
 /// One capture per dictation, started when recording starts, on its own
@@ -66,7 +66,7 @@ final class ScreenContextReader: @unchecked Sendable {
 
     /// Starts reading the frontmost app, or returns nil when it must not be
     /// read: the setting is off, Accessibility is not granted, the app is
-    /// Jot or a password manager. Main thread.
+    /// Jott or a password manager. Main thread.
     func start(for app: NSRunningApplication) -> Capture? {
         guard ScreenContextPolicy.isEnabled(),
               ScreenContextPolicy.allows(bundleIdentifier: app.bundleIdentifier,
@@ -101,7 +101,7 @@ final class ScreenContextReader: @unchecked Sendable {
     /// joined to what is there (`PasteJoin`). Nothing else is read, and
     /// nothing is kept once the paste is shaped. The same rules as the
     /// capture: nothing when the setting is off, Accessibility is not
-    /// granted, the app is Jot or a password manager, or a secure field has
+    /// granted, the app is Jott or a password manager, or a secure field has
     /// focus. `completion` runs on the main thread within `edgesBudget`;
     /// nil there means "could not be told", and the text is typed as before.
     func readCursorEdges(pid: pid_t, bundleIdentifier: String?, completion: @escaping (CursorEdges?) -> Void) {

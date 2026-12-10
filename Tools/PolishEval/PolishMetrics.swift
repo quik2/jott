@@ -1,7 +1,7 @@
 import Foundation
 
 /// The study's scoring (`textmetrics.py`, `score.py`), ported so that the
-/// evaluation runs Jot's own Swift code end to end and prints numbers that
+/// evaluation runs Jott's own Swift code end to end and prints numbers that
 /// can be set beside the study's.
 enum PolishMetrics {
     /// Word-level edit distance with its substitutions, deletions and insertions.

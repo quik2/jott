@@ -30,7 +30,7 @@ struct JotMiniPill: View {
         // reads the same at this scale and can be interrupted mid-press.
         .animation(reduceMotion ? JotMotion.reduced : .spring(response: 0.28, dampingFraction: 1), value: phase)
         .accessibilityElement()
-        .accessibilityLabel("Jot dictation bar")
+        .accessibilityLabel("Jott dictation bar")
         .accessibilityValue(phase == .listening ? "Listening" : phase == .processing ? "Working" : "Ready")
     }
 

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Everything the run changes on this Mac, and putting it back: other Jot
+/// Everything the run changes on this Mac, and putting it back: other Jott
 /// copies and another dictation app known to listen to fn are quit (and
 /// reopened at the end), the sound output is muted (nothing may be heard),
 /// and the app's data folder and settings are set aside so the test starts
@@ -24,7 +24,7 @@ final class Session: @unchecked Sendable {
         let info = NSDictionary(contentsOf: acceptanceApp.appendingPathComponent("Contents/Info.plist"))
         bundleID = info?["CFBundleIdentifier"] as? String ?? "jot"
         dataFolder = fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/\(info?["CFBundleName"] as? String ?? "Jot")", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/\(info?["CFBundleName"] as? String ?? "Jott")", isDirectory: true)
         savedFolder = dataFolder.deletingLastPathComponent()
             .appendingPathComponent(dataFolder.lastPathComponent + ".acceptance-saved", isDirectory: true)
     }
@@ -168,7 +168,7 @@ final class Session: @unchecked Sendable {
     }
 
     /// The acceptance app has the real bundle ID, so Launch Services could
-    /// open it when something asks for Jot. Unregister and delete it, then
+    /// open it when something asks for Jott. Unregister and delete it, then
     /// say where the bundle ID resolves now.
     func removeAcceptanceApp() {
         let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"

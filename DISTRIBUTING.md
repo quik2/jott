@@ -1,8 +1,8 @@
-# Distributing Jot
+# Distributing Jott
 
 How a maintainer builds a release: a signed, notarized app published as a
 GitHub release, which new users download as a disk image and installed copies
-update to by themselves. Building Jot for yourself does not need any of this;
+update to by themselves. Building Jott for yourself does not need any of this;
 see the README.
 
 ## Releasing
@@ -33,10 +33,10 @@ it:
 4. Checks the app and the helper: `codesign --verify --deep --strict`, same
    team, the helper's identifier and hardened runtime, `spctl` says
    "Notarized Developer ID", `stapler validate`.
-5. Builds the release files: `Jot-<v>.dmg` for new users
-   (`Tools/make-dmg.sh`), and for updates `Jot-<v>.update.zip` (the app
-   without its model files, a few MB), `Jot-<v>.full.zip` (the whole app,
-   used when the models change) and `Jot-<v>.update.json` (sizes and
+5. Builds the release files: `Jott-<v>.dmg` for new users
+   (`Tools/make-dmg.sh`), and for updates `Jott-<v>.update.zip` (the app
+   without its model files, a few MB), `Jott-<v>.full.zip` (the whole app,
+   used when the models change) and `Jott-<v>.update.json` (sizes and
    SHA-256s, written by `JotUpdater manifest`).
 6. Runs the update checks against its own files (`JotUpdater verify-release`)
    and stops if any fails.
@@ -66,10 +66,10 @@ and only when the user clicks Download in Settings > Polish.
 - A Mac with Apple silicon. Release builds are arm64 only.
 - macOS 26 or later (`LSMinimumSystemVersion` is 26.0).
 - About 900 MB of disk space; the speech model is most of it.
-- The Microphone and Accessibility permissions. Jot never asks for Screen
+- The Microphone and Accessibility permissions. Jott never asks for Screen
   Recording.
 
-The app carries its licences in `Contents/Resources`: `LICENSE` (Jot's, MIT)
+The app carries its licences in `Contents/Resources`: `LICENSE` (Jott's, MIT)
 `LICENSE-whisper.cpp` and `LICENSE-llama.cpp` (both MIT). Polish's models
 are Gemma 4, Apache-2.0, and are not in the bundle. The first launch on a Mac loads the speech
 model in the background and can take about 10 seconds while Metal compiles
@@ -125,7 +125,7 @@ numeric.
    bundled models are present.
 3. Stamps the version into `Info.plist`.
 4. Signs the app with the hardened runtime, a secure timestamp and
-   `Jot.entitlements`, then checks it with `codesign --verify --strict --deep`
+   `Jott.entitlements`, then checks it with `codesign --verify --strict --deep`
    and `spctl -a -vv`, which may report the app as not yet notarized at this
    point; that is expected.
 5. Builds the disk image: the app and an Applications link in a staging
@@ -137,8 +137,8 @@ numeric.
    the ticket, and checks it with `stapler validate` and `spctl`.
 8. Prints the SHA-256 of the DMG.
 
-The results are `build/release/Jot-<version>.dmg` (about 820 MB) and
-`build/release/Jot-<version>.dSYM`. Keep the dSYM to read crash reports.
+The results are `build/release/Jott-<version>.dmg` (about 820 MB) and
+`build/release/Jott-<version>.dSYM`. Keep the dSYM to read crash reports.
 Never ship it.
 
 If `SIGN_IDENTITY` or `NOTARY_PROFILE` is missing, the script stops and says
@@ -156,7 +156,7 @@ Tools/package.sh --adhoc-test 0.3.0 1
 
 This runs every step up to signing with an ad-hoc signature, skips DMG
 signing and notarization, and writes
-`build/release/Jot-<version>-ADHOC-TEST-NOT-FOR-DISTRIBUTION.dmg` with a note
+`build/release/Jott-<version>-ADHOC-TEST-NOT-FOR-DISTRIBUTION.dmg` with a note
 inside saying so. Do not give that file to anyone: Gatekeeper blocks it.
 
 ## Through the Xcode account instead
@@ -168,26 +168,26 @@ scripted; these are the steps as last used.
 
 1. Build: `make CODESIGN_IDENTITY="<Apple Development identity>"
    SWIFT_OPT_FLAGS="-O -wmo -g"`. If a debug build is already there, delete
-   `build/Jot.app/Contents/MacOS/Jot` first: `make` does not rebuild when
+   `build/Jott.app/Contents/MacOS/Jott` first: `make` does not rebuild when
    only the flags change.
-2. Make an archive by hand: a folder `Jot.xcarchive` holding
-   `Products/Applications/Jot.app` and an `Info.plist` with
-   `ApplicationProperties` (`ApplicationPath` = `Applications/Jot.app`,
+2. Make an archive by hand: a folder `Jott.xcarchive` holding
+   `Products/Applications/Jott.app` and an `Info.plist` with
+   `ApplicationProperties` (`ApplicationPath` = `Applications/Jott.app`,
    `CFBundleIdentifier`, the two version strings, `SigningIdentity`, `Team`),
    `ArchiveVersion` 2, `Name`, `SchemeName` and `CreationDate`.
 3. Sign and upload for notarization:
-   `xcodebuild -exportArchive -archivePath Jot.xcarchive -exportOptionsPlist
+   `xcodebuild -exportArchive -archivePath Jott.xcarchive -exportOptionsPlist
    upload.plist -exportPath out -allowProvisioningUpdates`, where
    `upload.plist` has `method` = `developer-id`, `signingStyle` = `automatic`,
    `teamID` and `destination` = `upload`. The first time, Xcode creates a
    cloud-managed Developer ID Application certificate. (`destination` =
    `export` signs without uploading.)
 4. When Apple is done (about a minute), fetch the stapled app:
-   `xcodebuild -exportNotarizedApp -archivePath Jot.xcarchive -exportPath
+   `xcodebuild -exportNotarizedApp -archivePath Jott.xcarchive -exportPath
    notarized`. Repeat until it succeeds.
-5. Check: `spctl -a -vv notarized/Jot.app` must say `accepted` and
+5. Check: `spctl -a -vv notarized/Jott.app` must say `accepted` and
    `source=Notarized Developer ID`.
-6. Build the disk image from `notarized/Jot.app` with the same steps as
+6. Build the disk image from `notarized/Jott.app` with the same steps as
    `Tools/package.sh` (staging folder, background TIFF, `Tools/DMGLayout`,
    `hdiutil convert`).
 
@@ -208,11 +208,11 @@ few minutes).
 3. Create the release and attach the DMG:
 
    ```bash
-   gh release create v0.3.0 build/release/Jot-0.3.0.dmg \
-     --title "Jot 0.3.0" --notes-file notes.md
+   gh release create v0.3.0 build/release/Jott-0.3.0.dmg \
+     --title "Jott 0.3.0" --notes-file notes.md
    ```
 
    Put the changelog entry and the DMG's SHA-256 (printed by
    `Tools/package.sh`) in `notes.md`. Do not attach the dSYM.
 4. Download the DMG from the release page on another Mac, open it and check
-   that Jot opens without a security warning.
+   that Jott opens without a security warning.

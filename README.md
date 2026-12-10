@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Branding/out/AppIcon-1024.png" width="128" height="128" alt="Jot icon">
+  <img src="Branding/out/AppIcon-1024.png" width="128" height="128" alt="Jott icon">
 </p>
 
-<h1 align="center">Jot</h1>
+<h1 align="center">Jott</h1>
 
 <p align="center">
   Say it messy. Send it clean.<br>
@@ -11,9 +11,9 @@
 
 Talk instead of typing, anywhere: a text, a Slack reply, an email, a document,
 a prompt for Claude or a coding agent in the terminal. Hold a key, say it the
-way it comes to you, let go, and Jot types it, cleaned up, wherever your cursor
+way it comes to you, let go, and Jott types it, cleaned up, wherever your cursor
 is. Just jot it. Speech is turned into text on the Mac itself, so there is no
-account, no subscription and nothing uploaded. Jot is free and open source.
+account, no subscription and nothing uploaded. Jott is free and open source.
 
 ## What it does
 
@@ -32,10 +32,10 @@ account, no subscription and nothing uploaded. Jot is free and open source.
   calls for, in your words. A reply that is broken (empty, an answer
   instead of your text, far too long or short) is thrown away for the
   rule-cleaned text. The model (4.7 GB) is downloaded only when you click
-  Download. With Polish off, Jot works exactly as without it. Don't like a
+  Download. With Polish off, Jott works exactly as without it. Don't like a
   rewrite? Press ⌘Z, then the "Paste last dictation" shortcut within a
-  minute, and Jot types your own words, only rule-cleaned.
-- **Your texting style (optional).** Jot can learn, on your Mac, how you
+  minute, and Jott types your own words, only rule-cleaned.
+- **Your texting style (optional).** Jott can learn, on your Mac, how you
   write in the messages you send (lower case or not, full stops, commas, "rn"
   and "lmk", your emoji), so a dictated text sounds like you. What it
   measures with confidence wins over the Style you chose for personal
@@ -45,14 +45,14 @@ account, no subscription and nothing uploaded. Jot is free and open source.
 - **Style by app.** Choose Formal, Casual or Very casual for personal messages,
   work messages, email, AI and code, and everything else. A style sets
   capitals and punctuation.
-- **Dictionary.** Names and terms Jot should always spell your way, and
-  replacements: when Jot hears one thing, it writes another (a name it gets
+- **Dictionary.** Names and terms Jott should always spell your way, and
+  replacements: when Jott hears one thing, it writes another (a name it gets
   wrong, or an address or reply you say often).
 - **History.** Recent dictations, searchable, kept on the Mac for a week by
   default. Each one keeps what you actually said next to what was typed, and a
   dictation that came out empty can be tried again.
 - **Yours.** Pick an accent colour (Lagoon by default, seven presets or any
-  colour) in Settings, and keep Jot's windows light, dark or with the system
+  colour) in Settings, and keep Jott's windows light, dark or with the system
   from the button at the top right of the window.
 - **Types like you would.** The text joins what is already in the field: a
   space after "Thanks", lower case in the middle of a sentence, no space
@@ -69,7 +69,7 @@ no analytics and no networking code in the app.
 - **Two permissions.** Microphone, to hear you, and Accessibility, to type the
   result and read the text around your cursor. Never Screen Recording, never
   screenshots.
-- **What's on screen (on by default).** When you start dictating, Jot reads
+- **What's on screen (on by default).** When you start dictating, Jott reads
   the window you are typing into (the conversation or document, its title,
   what is already in the field) so names come out spelled as they are on
   screen and Polish can match the conversation. Right before it types, it
@@ -84,7 +84,7 @@ no analytics and no networking code in the app.
   Full Disk Access, which you grant yourself; received messages are never
   read, and messages with money, codes, links, addresses or phone numbers are
   never kept. "Forget my style" deletes all of it.
-- **Updates.** One small helper (`Jot.app/Contents/Helpers/JotUpdater`) asks
+- **Updates.** One small helper (`Jott.app/Contents/Helpers/JotUpdater`) asks
   GitHub once a day for a newer release, checks that it is signed by the same
   developer and notarized by Apple, and installs it. It sends nothing about
   you. It also downloads Polish's model when you click Download. Turn updates
@@ -97,14 +97,14 @@ clipboard or history code.
 
 ## Install
 
-Jot needs a Mac with Apple silicon running macOS 26 or later.
+Jott needs a Mac with Apple silicon running macOS 26 or later.
 
-1. Download the latest `Jot-x.y.z.dmg` from this repository's Releases page.
-2. Open it and drag Jot to Applications.
-3. Open Jot and follow the setup: it asks for the two permissions and lets you
+1. Download the latest `Jott-x.y.z.dmg` from this repository's Releases page.
+2. Open it and drag Jott to Applications.
+3. Open Jott and follow the setup: it asks for the two permissions and lets you
    try a first dictation.
 
-Releases are signed and notarized, so Jot opens without a security warning.
+Releases are signed and notarized, so Jott opens without a security warning.
 
 ## Build it yourself
 
@@ -115,7 +115,7 @@ git, and CMake (`brew install cmake`). Allow about 3 GB of disk.
 git clone <this repository's URL>
 cd jot
 make setup    # once: fetches whisper.cpp, llama.cpp and the speech models (about 900 MB)
-make          # builds build/Jot.app
+make          # builds build/Jott.app
 make check    # type-checks, runs the tests, checks plists, scripts and privacy
 make run      # builds and opens it
 ```
@@ -126,7 +126,7 @@ against a known checksum.
 
 A copy you build yourself is not signed with a Developer ID. It works, but macOS
 ties the Accessibility permission to the app's signature, so you may have to
-switch Jot off and on again under Privacy & Security > Accessibility after a
+switch Jott off and on again under Privacy & Security > Accessibility after a
 rebuild. Signing with your own development certificate avoids that:
 
 ```bash
@@ -157,7 +157,7 @@ Start with [`docs/DESIGN.md`](docs/DESIGN.md) for how the pieces fit, and
 
 ## Credits
 
-Jot is built on:
+Jott is built on:
 
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) by Georgi Gerganov and
   contributors

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a signed, notarized Jot DMG for Apple Silicon Macs (macOS 26 or later).
+# Builds a signed, notarized Jott DMG for Apple Silicon Macs (macOS 26 or later).
 #
 #   Tools/package.sh <version> <build-number>
 #   Tools/package.sh --adhoc-test <version> <build-number>
@@ -16,7 +16,7 @@
 # MODELS_DIR in the Makefile; override them in the environment).
 #
 # Release builds are optimized (-O -wmo) with debug info (-g); the dSYM is kept
-# next to the DMG as build/release/Jot-<version>.dSYM for reading crash logs.
+# next to the DMG as build/release/Jott-<version>.dSYM for reading crash logs.
 # It is never put in the DMG.
 #
 # The DMG window (660 x 400, 128 pt icons, app at 170,196, Applications at
@@ -27,7 +27,7 @@
 # notary profile and never runs with `set -x`.
 set -euo pipefail
 
-APP_NAME="Jot"
+APP_NAME="Jott"
 BUNDLE_ID="${BUNDLE_ID:-app.jot.Jot}"
 ARCH="arm64"
 
@@ -89,7 +89,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SRC"
 APP="build/$APP_NAME.app"
 OUT_DIR="build/release"
-ENTITLEMENTS="Jot.entitlements"
+ENTITLEMENTS="Jott.entitlements"
 if [[ $ADHOC -eq 1 ]]; then
     DMG_NAME="$APP_NAME-$VERSION-ADHOC-TEST-NOT-FOR-DISTRIBUTION.dmg"
     VOLUME_NAME="$APP_NAME $VERSION (NOT FOR DISTRIBUTION)"

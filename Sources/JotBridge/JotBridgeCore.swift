@@ -1,6 +1,6 @@
 import Foundation
 
-// Pure mappings between the app's own types and the Jot window's model types
+// Pure mappings between the app's own types and the Jott window's model types
 // (JotUI/Model). No AppKit, no AppState: the test runner compiles this file
 // with PipelineHistoryItem, HistoryRetention, ShortcutModels, FlowPillCore,
 // WhisperSettings and JotModels.
@@ -138,7 +138,7 @@ enum JotVocabulary {
 
 // MARK: - Shortcut
 
-/// Converts between the app's `ShortcutBinding` and the keycap labels the Jot
+/// Converts between the app's `ShortcutBinding` and the keycap labels the Jott
 /// window draws and records (`fn`, `⌃ ⌥ ⇧ ⌘`, `Right ⌥`, `Right ⌘`, plus a key
 /// name such as `Space`, `F5` or `A`).
 enum JotShortcutConversion {
@@ -322,7 +322,7 @@ enum JotShortcutConversion {
 /// still checks the same conflicts; these give the window's wording first.
 enum JotShortcutConflict {
     static let pasteLastIsDictationKey = "That\u{2019}s your dictation key. Try another shortcut."
-    static let pasteLastIsHandsFree = "Jot uses that to start hands-free dictation. Try another shortcut."
+    static let pasteLastIsHandsFree = "Jott uses that to start hands-free dictation. Try another shortcut."
     static let dictationKeyIsPasteLast = "That\u{2019}s your shortcut to paste the last dictation. Try another."
 
     static func pasteLast(_ binding: ShortcutBinding, hold: ShortcutBinding, toggle: ShortcutBinding) -> String? {

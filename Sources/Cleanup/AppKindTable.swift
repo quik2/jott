@@ -3,7 +3,7 @@ import Foundation
 /// Which kind of app a dictation goes into, from its bundle identifier only.
 /// Matching is exact and case-insensitive. Everything not listed (every
 /// browser, and a missing identifier) is `.other`: Gmail or WhatsApp in a
-/// browser look like the browser, because Jot never reads addresses.
+/// browser look like the browser, because Jott never reads addresses.
 enum AppKindTable {
     /// To add an app, add its identifier (from
     /// `mdls -name kMDItemCFBundleIdentifier /Applications/Name.app`).

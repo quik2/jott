@@ -75,11 +75,11 @@ enum WhisperSettings {
     }
 
     /// Whisper's initial prompt for the custom vocabulary: one short, ordinary
-    /// sentence that uses the terms, "I talked about Jot." or "I talked about
-    /// Jot, Slack and Figma."; nil when there are none.
+    /// sentence that uses the terms, "I talked about Jott." or "I talked about
+    /// Jott, Slack and Figma."; nil when there are none.
     ///
     /// Whisper reads its prompt as the transcript that came just before and
-    /// carries on in its style. The bare list Jot used to pass ("Jot") has no
+    /// carries on in its style. The bare list Jott used to pass ("Jott") has no
     /// capital or full stop, and Whisper then drops punctuation: on long
     /// synthetic monologues sentence ends fell from 8.5 to 6.8 per 100 words
     /// with 16 of 72 left nearly unpunctuated, and on one speaker's real
@@ -202,7 +202,7 @@ enum StockHallucinationFilter {
 /// is its merge rank).
 ///
 /// whisper.cpp's own `whisper_tokenize` instead takes the longest vocabulary
-/// entry from the left, which gives sequences Whisper never writes: " Jot"
+/// entry from the left, which gives sequences Whisper never writes: " Jott"
 /// becomes " Jo" + "t" where Whisper writes " J" + "ot", and " Quellix"
 /// " Quel" + "li" + "x" against " Que" + "ll" + "ix". Shown such a prompt,
 /// Whisper copies the odd split and spells the name wrong ("JoT", "Joht",

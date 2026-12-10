@@ -8,7 +8,7 @@ final class FlowPillPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Hosting view that takes the first click without activating Jot, reports
+/// Hosting view that takes the first click without activating Jott, reports
 /// right-clicks, and reports the left button's press, drag and release
 /// around SwiftUI's own handling (the controller moves the pill with them).
 final class FlowPillHostingView<Content: View>: NSHostingView<Content> {
@@ -91,7 +91,7 @@ final class FlowPillController {
         panel.isReleasedWhenClosed = false
         panel.ignoresMouseEvents = true
         panel.animationBehavior = .none
-        panel.title = "Jot Pill"
+        panel.title = "Jott Pill"
         // Always dark, never following the system or the app (see FlowPillRootView).
         panel.appearance = NSAppearance(named: .darkAqua)
         host = FlowPillHostingView(rootView: FlowPillRootView(model: model))
@@ -234,7 +234,7 @@ final class FlowPillController {
 
     /// The Dock's own windows at the Dock window level, on screen or not, and
     /// when they were looked up. Listing every window on every display on each
-    /// 400 ms placement was most of what an idle Jot did; the Dock's few windows
+    /// 400 ms placement was most of what an idle Jott did; the Dock's few windows
     /// are found every 10 s and in between asked about by number.
     private static var dockWindows: (ids: [CGWindowID], foundAt: Date) = ([], .distantPast)
 

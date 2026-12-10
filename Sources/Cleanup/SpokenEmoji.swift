@@ -4,7 +4,7 @@ import Foundation
 /// "emoji" becomes that emoji, the way people dictate them. Names come from
 /// Unicode itself (every emoji has one: FIRE, THUMBS UP SIGN, ...) plus a short
 /// list of what people actually say ("laughing", "skull", "heart eyes").
-/// A name Jot does not know is left exactly as said.
+/// A name Jott does not know is left exactly as said.
 enum SpokenEmoji {
     static func apply(_ text: String) -> String {
         guard text.range(of: "emoji", options: .caseInsensitive) != nil else { return text }

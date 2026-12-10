@@ -1,8 +1,16 @@
 # Changelog
 
-Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
+Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
+
+### Jot is now Jott
+
+- The app is called Jott. Your history, recordings, learned texting style,
+  downloaded Polish models and settings come along: the first launch moves
+  the old `Application Support/Jot` folder to `Application Support/Jott`
+  (a rename, so nothing is downloaded again), and settings and permissions
+  stay with the same bundle ID. Quit the old app before opening Jott.
 
 ### Settings
 
@@ -14,31 +22,31 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 - The Style page is now Writing, in the main window's sidebar: Polish, "Use
   what's on screen", your texting style, and the style for each kind of app.
 - Look shows your choices on a small screen: the accent and appearance on a
-  miniature Jot window, and the pill where it sits. Click a spot to move it.
+  miniature Jott window, and the pill where it sits. Click a spot to move it.
 - Opening Settings no longer turns on the microphone, which switched
   Bluetooth headphones such as AirPods to call mode and cut your music.
   Microphone has a Test button instead: five seconds, or until you click
-  Stop, then it says whether Jot heard you.
+  Stop, then it says whether Jott heard you.
 - Privacy & data starts with one plain summary of what stays on your Mac.
   Updates have "Check Now"; the switch is under Advanced.
 - The version and credits sit small at the bottom of the Settings sidebar;
   the About section is gone.
-- An expanded History row shows the names Jot read on screen and listened
-  for ("From screen: Maya, Priya"), for dictations since Jot started. They
+- An expanded History row shows the names Jott read on screen and listened
+  for ("From screen: Maya, Priya"), for dictations since Jott started. They
   are kept in memory only.
 
 ### Setup
 
 - A new, optional "Make it yours" step: learn your texting style, "Use
   what's on screen", Polish's model download (with its size), and a tip that
-  the pill can be dragged. The Accessibility step now says Jot also reads the
+  the pill can be dragged. The Accessibility step now says Jott also reads the
   text around your cursor. The "Try it" step no longer keeps the microphone
   open while you are not dictating.
 
 ### What's on screen
 
 - Names come out spelled the way they are on screen. When you start
-  dictating, Jot reads the text around your cursor in that app through
+  dictating, Jott reads the text around your cursor in that app through
   Accessibility (the conversation, the window's title and what you have
   already typed): names, product terms and @handles from it join your
   Dictionary words in Whisper's prompt, and Polish sees the conversation for
@@ -66,14 +74,14 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
   your own messages, and fixed rules apply your habits ("rn", "dont", a
   lower-case "i", no final full stop) after Style, with Polish on or off.
   Your replacements and Dictionary words are never changed by it.
-- Jot keeps only a short summary and a few hundred of your own short messages
-  as examples, in `Application Support/Jot/Style/`; messages with money,
+- Jott keeps only a short summary and a few hundred of your own short messages
+  as examples, in `Application Support/Jott/Style/`; messages with money,
   codes, links, addresses or phone numbers are never kept. "Show examples"
   lets you remove any; "Forget my style" deletes it all.
 - Reading Messages needs Full Disk Access, which you turn on yourself. "Allow
-  access" opens the right place in System Settings with Jot's icon in a small
-  panel beside it: drag it into the list, switch it on, and Jot starts
-  learning by itself, even if macOS makes Jot restart first. Jot never asks
+  access" opens the right place in System Settings with Jott's icon in a small
+  panel beside it: drag it into the list, switch it on, and Jott starts
+  learning by itself, even if macOS makes Jott restart first. Jott never asks
   on its own. Received messages are never read.
 
 ### Polish
@@ -82,7 +90,7 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
   Mac (Gemma 4 E4B through llama.cpp, in the app's own process) write what
   you meant to type. Settings > Polish: Off, On or Max (Gemma 4 12B, on Macs
   with 32 GB of memory). It is on for new installs but does nothing until
-  you click Download (4.7 GB; Max 7.5 GB); until then Jot works exactly as
+  you click Download (4.7 GB; Max 7.5 GB); until then Jott works exactly as
   before.
 - The model is briefed like an editor and given the context of each
   dictation: the app and the kind of place it is (a text to a friend, work
@@ -130,13 +138,13 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 
 ### Updates
 
-- Jot keeps itself up to date. Once a day a small helper inside the app
+- Jott keeps itself up to date. Once a day a small helper inside the app
   (`Contents/Helpers/JotUpdater`) asks GitHub for the latest release,
   downloads it, checks that it is signed by the same developer and notarized,
-  and installs it when you restart Jot or at its next launch, never during a
-  dictation. If a new version does not start, Jot goes back to the one you
+  and installs it when you restart Jott or at its next launch, never during a
+  dictation. If a new version does not start, Jott goes back to the one you
   had.
-- Settings > Privacy & data has a "Keep Jot up to date" switch and one line saying
+- Settings > Privacy & data has a "Keep Jott up to date" switch and one line saying
   where updates stand; the menu bar menu shows "Restart to Update" when one is
   ready.
 - The app itself still has no networking code; only the helper talks to
@@ -145,8 +153,8 @@ Notable changes to Jot. Versions follow `MAJOR.MINOR.PATCH`.
 
 ### New icon
 
-- Jot has a new icon: one handwritten ink stroke and an aqua dot on a cream
-  tile. The menu bar icon is the same mark; while Jot listens it turns into a
+- Jott has a new icon: one handwritten ink stroke and an aqua dot on a cream
+  tile. The menu bar icon is the same mark; while Jott listens it turns into a
   filled tile with the mark cut out.
 
 ## 0.3.0 - 2026-12-07
@@ -160,7 +168,7 @@ The first public release.
 - Press Space while holding the key to keep listening hands-free; press the
   key again to finish. A hands-free shortcut and a click on the pill also
   work.
-- A floating pill above the Dock shows when Jot is listening and working, with
+- A floating pill above the Dock shows when Jott is listening and working, with
   cancel and finish buttons in hands-free.
 - You can start a new dictation while the last one is still being
   transcribed; results are typed one at a time, in the order you finished
@@ -169,7 +177,7 @@ The first public release.
 - Cancel by mistake and Undo brings the dictation back for a few seconds.
 - "Paste last dictation": a shortcut that types your most recent dictation
   again.
-- A quick tap of the key does nothing, and the first few times Jot shows how
+- A quick tap of the key does nothing, and the first few times Jott shows how
   to hold it.
 
 ### Speech to text
@@ -185,19 +193,19 @@ The first public release.
 
 ### Dictionary and Style
 
-- Dictionary: names and terms Jot should spell your way.
-- Replacements: when Jot hears one thing, it writes another.
+- Dictionary: names and terms Jott should spell your way.
+- Replacements: when Jott hears one thing, it writes another.
 - Style: Formal, Casual or Very casual for personal messages, work messages,
   email and everything else, chosen by the app you are typing into. A style
   changes capitals and punctuation only.
 
 ### Appearance
 
-- An Appearance button at the top right of the Jot window: Light, Dark or
-  System for Jot's windows. The floating pill always follows the system.
+- An Appearance button at the top right of the Jott window: Light, Dark or
+  System for Jott's windows. The floating pill always follows the system.
 - Settings > Appearance > Accent colour: Lagoon (the default), seven other
   presets, or any colour from the system colour picker. It changes buttons,
-  highlights, the setup and the pill at once. Jot adjusts its shades so
+  highlights, the setup and the pill at once. Jott adjusts its shades so
   text in the accent stays readable in light and dark.
 
 ### History

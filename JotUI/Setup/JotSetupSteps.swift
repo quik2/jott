@@ -12,7 +12,7 @@ struct SetupWelcome: View {
 
     var body: some View {
         SetupPage(title: services.firstName.isEmpty ? "Hi there." : "Hi, \(services.firstName).",
-                  message: "Texts, email, Slack, Claude: say it, and Jot types it.") {
+                  message: "Texts, email, Slack, Claude: say it, and Jott types it.") {
             // The brand mark itself, floating, catching the accent light.
             JotAppIconImage(size: 156)
                 .shadow(color: JotColor.vivid.opacity(0.35), radius: 30, y: 14)
@@ -46,12 +46,12 @@ struct SetupMicrophone: View {
     var body: some View {
         let granted = services.permissions.microphone == .granted
         let level = services.inputLevel.level
-        SetupPage(title: granted ? "Say something." : "Let Jot hear you.",
+        SetupPage(title: granted ? "Say something." : "Let Jott hear you.",
                   message: granted
-                    ? "Talk normally and watch the bars move. That\u{2019}s Jot listening, right here on this Mac."
+                    ? "Talk normally and watch the bars move. That\u{2019}s Jott listening, right here on this Mac."
                     : (services.permissions.microphone == .denied
-                        ? "Microphone access is off. Turn on Jot in Privacy & Security, then come back."
-                        : "Jot turns your voice into text right here, on this Mac. Nothing is uploaded, ever.")) {
+                        ? "Microphone access is off. Turn on Jott in Privacy & Security, then come back."
+                        : "Jott turns your voice into text right here, on this Mac. Nothing is uploaded, ever.")) {
             ZStack {
                 if granted {
                     JotVoiceBars(level: level, count: 17, maxHeight: 120)
@@ -70,7 +70,7 @@ struct SetupMicrophone: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(JotColor.ink)
                     .symbolEffect(.bounce, value: heardYou)
-                Text("Jot can hear you.")
+                Text("Jott can hear you.")
                     .font(JotFont.make(.body, .semibold))
                     .foregroundStyle(JotColor.primary)
             }
@@ -103,10 +103,10 @@ struct SetupAccessibility: View {
 
     var body: some View {
         let granted = services.permissions.accessibility == .granted
-        SetupPage(title: granted ? "Jot can type for you." : "Let Jot type for you.",
+        SetupPage(title: granted ? "Jott can type for you." : "Let Jott type for you.",
                   message: granted
-                    ? "That\u{2019}s it. Jot can now put your words into any app."
-                    : "To type into other apps and read the text around your cursor, macOS asks you to turn Jot on.") {
+                    ? "That\u{2019}s it. Jott can now put your words into any app."
+                    : "To type into other apps and read the text around your cursor, macOS asks you to turn Jott on.") {
             ZStack {
                 if showCheck {
                     SetupGlassCheck()
@@ -161,7 +161,7 @@ struct SetupAccessibility: View {
 }
 
 /// A small copy of the exact System Settings row they need. The switch shows
-/// the real state: off while waiting, sliding on once Jot is allowed.
+/// the real state: off while waiting, sliding on once Jott is allowed.
 struct SetupSettingsRowMock: View {
     let on: Bool
     @Environment(\.jotReduceMotion) private var reduceMotion
@@ -170,7 +170,7 @@ struct SetupSettingsRowMock: View {
         HStack(spacing: 12) {
             JotAppIconImage(size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Jot").font(JotFont.make(.body, .semibold)).foregroundStyle(JotColor.primary)
+                Text("Jott").font(JotFont.make(.body, .semibold)).foregroundStyle(JotColor.primary)
                 Text("Privacy & Security \u{203A} Accessibility").font(JotFont.make(.small)).foregroundStyle(JotColor.secondary)
             }
             Spacer(minLength: 16)
@@ -187,8 +187,8 @@ struct SetupSettingsRowMock: View {
         .jotGlass()
         .animation(JotMotion.pick(JotMotion.pop, reduceMotion: reduceMotion), value: on)
         .accessibilityElement()
-        .accessibilityLabel(on ? "Jot is turned on under Privacy and Security, Accessibility."
-                               : "In System Settings, turn on Jot under Privacy and Security, Accessibility.")
+        .accessibilityLabel(on ? "Jott is turned on under Privacy and Security, Accessibility."
+                               : "In System Settings, turn on Jott under Privacy and Security, Accessibility.")
     }
 }
 
@@ -402,8 +402,8 @@ private struct SetupTextingStyleRow: View {
     private var subtitle: String {
         switch service.state {
         case .notLearned: return "So texts sound like you. Reads sent messages on this Mac."
-        case .needsPermission: return "Jot needs Full Disk Access to read your sent messages."
-        case .waitingForAccess: return "In System Settings, drag Jot into the list and switch it on."
+        case .needsPermission: return "Jott needs Full Disk Access to read your sent messages."
+        case .waitingForAccess: return "In System Settings, drag Jott into the list and switch it on."
         case .learning(let line): return line
         case .learned: return "Learned. Your texts will sound like you."
         case .failed(let message): return message
@@ -421,7 +421,7 @@ private struct SetupTextingStyleRow: View {
                 .jotSecondaryButton()
         case .waitingForAccess(let restartSuggested):
             if restartSuggested {
-                Button("Restart Jot") { service.restart() }
+                Button("Restart Jott") { service.restart() }
                     .jotSecondaryButton()
             } else {
                 ProgressView().controlSize(.small).accessibilityLabel("Waiting for Full Disk Access")
@@ -491,7 +491,7 @@ private struct SetupPolishRow: View {
 
 // MARK: 6. Done
 
-/// The finish: Jot's own icon, the same glass artwork that opened setup, with
+/// The finish: Jott's own icon, the same glass artwork that opened setup, with
 /// a small check that draws itself in. A flat or tinted disc on its own does
 /// not read as glass on this solid surface, so the 3D icon carries it.
 private struct SetupDoneArt: View {

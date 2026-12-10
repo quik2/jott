@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import SwiftUI
 
-// Jot design tokens. Every colour, size, radius, font and spring the window
+// Jott design tokens. Every colour, size, radius, font and spring the window
 // and setup use lives here, so the whole UI can be retuned from one file.
 //
 // Direction: Liquid Glass over a translucent window, one accent colour (the
@@ -373,13 +373,13 @@ enum JotHaptics {
 
 extension EnvironmentValues {
     /// System Reduce Motion OR the preview's forced override. Read this, not
-    /// `accessibilityReduceMotion`, inside Jot views.
+    /// `accessibilityReduceMotion`, inside Jott views.
     @Entry var jotReduceMotion: Bool = false
     /// System Reduce Transparency OR the preview's override.
     @Entry var jotReduceTransparency: Bool = false
 }
 
-/// Injects the accessibility overrides at the root of every Jot window.
+/// Injects the accessibility overrides at the root of every Jott window.
 struct JotReduceMotionRoot: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var systemMotion
     @Environment(\.accessibilityReduceTransparency) private var systemTransparency

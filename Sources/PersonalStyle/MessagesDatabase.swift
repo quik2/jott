@@ -5,7 +5,7 @@ import SQLite3
 /// `~/Library/Messages/chat.db`, for "Your texting style". Only after the
 /// user clicks "Learn my texting style", only that one file, read-only, and
 /// only rows the user sent (`is_from_me = 1`): a received message's text is
-/// never read. macOS protects the folder with Full Disk Access, which Jot
+/// never read. macOS protects the folder with Full Disk Access, which Jott
 /// does not ask for; the user grants it in System Settings.
 ///
 /// The live file, not a copy: Messages keeps the database in WAL mode, so
@@ -24,7 +24,7 @@ import SQLite3
 enum MessagesDatabase {
     enum Access: Equatable, Sendable {
         case readable
-        /// macOS refused: Jot does not have Full Disk Access.
+        /// macOS refused: Jott does not have Full Disk Access.
         case noPermission
         /// No Messages database on this Mac.
         case missing
@@ -33,7 +33,7 @@ enum MessagesDatabase {
 
     enum ReadError: Error, Equatable {
         case cannotOpen(Int32)
-        /// Not a database with Messages' `message` table and the columns Jot reads.
+        /// Not a database with Messages' `message` table and the columns Jott reads.
         case notMessages
         case query(Int32)
     }
@@ -55,7 +55,7 @@ enum MessagesDatabase {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db")
     }
 
-    /// Whether the file can be opened: the one way to know if Jot has Full
+    /// Whether the file can be opened: the one way to know if Jott has Full
     /// Disk Access (there is no API to ask). Opens and closes it; reads nothing.
     static func access(_ url: URL = defaultURL) -> Access {
         let fd = open(url.path, O_RDONLY)

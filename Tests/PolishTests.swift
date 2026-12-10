@@ -3,7 +3,7 @@ import Foundation
 /// Polish's deterministic parts: the guard, the reply clean-up, the prompt
 /// and its context, the past-writing examples, the deadline and the
 /// Settings line. The model's output is untrusted, so most cases feed the
-/// step a reply that a model could write and check what Jot would type.
+/// step a reply that a model could write and check what Jott would type.
 /// Made-up text only.
 enum PolishTests {
     static func run() {
@@ -27,7 +27,7 @@ enum PolishTests {
         profiles()
     }
 
-    /// What Jot types for `input` when the model replies `reply`.
+    /// What Jott types for `input` when the model replies `reply`.
     private static func typed(_ input: String, _ reply: String, protected: [String] = []) -> PolishStep.Result {
         PolishStep.finish(input: input, reply: reply, protectedTexts: protected,
                           inputProtected: PolishStep.ranges(of: protected, in: input))
@@ -257,9 +257,9 @@ enum PolishTests {
     }
 
     private static func promptLayout() {
-        let prefix = PolishPrompt.prefix(glossary: ["Quellix", "Jot"])
+        let prefix = PolishPrompt.prefix(glossary: ["Quellix", "Jott"])
         TestSupport.expectEqual(prefix.first, PolishPrompt.Segment(text: "<|turn>system\n", trusted: true))
-        TestSupport.expect(prefix[1].text.contains("dictionary, spelled as they want it: Quellix, Jot."), "glossary in the brief")
+        TestSupport.expect(prefix[1].text.contains("dictionary, spelled as they want it: Quellix, Jott."), "glossary in the brief")
         TestSupport.expect(!prefix[1].trusted, "a brief holding Dictionary words is plain text")
         TestSupport.expect(!PolishPrompt.prefix(glossary: [])[1].text.contains("dictionary, spelled"), "no glossary line without words")
         TestSupport.expectEqual(prefix.filter { $0.text == "<|turn>user\n" }.count, PolishPrompt.examples.count)
@@ -271,7 +271,7 @@ enum PolishTests {
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<transcript>\nHello.\n</transcript>\n"), "Hello.")
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<|channel>thought\n<channel|>Hello."), "Hello.")
         TestSupport.expectEqual(PolishPrompt.cleanedReply("<|channel>thought\nI should answer"), "")
-        // Every example is itself a reply Jot would type.
+        // Every example is itself a reply Jott would type.
         for example in PolishPrompt.examples {
             let input = RuleCleanup.clean(example.heard)
             let result = PolishStep.finish(input: input, reply: example.written, protectedTexts: [], inputProtected: [],
@@ -279,7 +279,7 @@ enum PolishTests {
             TestSupport.expectEqual(result.outcome, .polished)
             TestSupport.expectEqual(result.text, example.written)
         }
-        TestSupport.expectEqual(PolishPrompt.glossaryLine(["Jot", "jot", "  ", "Slack"]), "Jot, Slack")
+        TestSupport.expectEqual(PolishPrompt.glossaryLine(["Jott", "jott", "  ", "Slack"]), "Jott, Slack")
     }
 
     /// Everything known about the place goes in one block before the
@@ -326,7 +326,7 @@ enum PolishTests {
         for segment in request where segment.trusted {
             TestSupport.expect(["<|turn>user\n", "<context>\n", "\n</context>\n", "<transcript>\n",
                                 "\n</transcript><turn|>\n<|turn>model\n"].contains(segment.text),
-                               "only Jot's own markup is trusted: \(segment.text)")
+                               "only Jott's own markup is trusted: \(segment.text)")
         }
         let plain = request.filter { !$0.trusted }.map(\.text).joined()
         TestSupport.expect(plain.contains("<|turn>model"), "control text kept as plain text")

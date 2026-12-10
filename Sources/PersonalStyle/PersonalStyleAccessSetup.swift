@@ -2,22 +2,22 @@ import Foundation
 
 /// The Full Disk Access walk-through for "Your texting style", as plain state.
 ///
-/// macOS has no prompt for Full Disk Access and no API to ask whether Jot
-/// has it, and it never adds Jot to the list by itself. So after the user
-/// clicks "Allow access" Jot opens System Settings at the list, shows a small
-/// panel to drag Jot from, and checks every second whether Messages'
+/// macOS has no prompt for Full Disk Access and no API to ask whether Jott
+/// has it, and it never adds Jott to the list by itself. So after the user
+/// clicks "Allow access" Jott opens System Settings at the list, shows a small
+/// panel to drag Jott from, and checks every second whether Messages'
 /// database opens (`MessagesDatabase.access`, which reads nothing). The
 /// moment it does, learning starts. Nothing here touches the file; the
 /// controller passes in whether it opened.
 ///
 /// macOS often applies the grant only to a fresh copy of the app. So the
 /// start is remembered (`PersonalStyleAccessPending`): a relaunch within
-/// `pendingLifetime` carries on, and when the user comes back to Jot and
-/// it still cannot open the file, the card offers to restart Jot.
+/// `pendingLifetime` carries on, and when the user comes back to Jott and
+/// it still cannot open the file, the card offers to restart Jott.
 struct PersonalStyleAccessSetup: Equatable {
     enum Phase: Equatable {
         case idle
-        /// The user clicked "Allow access" at `since`; Jot is checking.
+        /// The user clicked "Allow access" at `since`; Jott is checking.
         case waiting(since: Date)
     }
 
@@ -26,7 +26,7 @@ struct PersonalStyleAccessSetup: Equatable {
         case none
         /// Open System Settings at Full Disk Access and show the drag panel.
         case openSettings
-        /// Access works: close the panel, bring Jot forward and learn.
+        /// Access works: close the panel, bring Jott forward and learn.
         case learn
         /// Waited `pendingLifetime` without access: stop checking.
         case stop
@@ -43,16 +43,16 @@ struct PersonalStyleAccessSetup: Equatable {
         case wait
     }
 
-    /// How often Jot checks while waiting.
+    /// How often Jott checks while waiting.
     static let checkInterval: TimeInterval = 1
     /// How long a start counts: across a relaunch, and before checking stops.
     static let pendingLifetime: TimeInterval = 60 * 60
 
     private(set) var phase: Phase = .idle
-    /// The user came back to Jot and access still fails: macOS may need a
-    /// fresh copy of Jot, so the card offers "Restart Jot".
+    /// The user came back to Jott and access still fails: macOS may need a
+    /// fresh copy of Jott, so the card offers "Restart Jott".
     private(set) var restartSuggested = false
-    /// Jot stopped being the active app while waiting (System Settings came
+    /// Jott stopped being the active app while waiting (System Settings came
     /// forward). Coming back counts only after that, not at launch.
     private(set) var leftJot = false
 
@@ -73,7 +73,7 @@ struct PersonalStyleAccessSetup: Equatable {
         return .openSettings
     }
 
-    /// The once-a-second check. Learns only while waiting: Jot never starts
+    /// The once-a-second check. Learns only while waiting: Jott never starts
     /// reading because access happened to appear.
     mutating func check(readable: Bool, now: Date) -> Action {
         guard case .waiting(let since) = phase else { return .none }
@@ -93,9 +93,9 @@ struct PersonalStyleAccessSetup: Equatable {
         if isWaiting { leftJot = true }
     }
 
-    /// Jot became the active app again while waiting, usually back from
+    /// Jott became the active app again while waiting, usually back from
     /// System Settings. Still no access suggests the switch is on but this
-    /// copy of Jot cannot see it yet.
+    /// copy of Jott cannot see it yet.
     mutating func returnedToJot(readable: Bool, now: Date) -> Action {
         guard isWaiting else { return .none }
         let action = check(readable: readable, now: now)
@@ -113,7 +113,7 @@ struct PersonalStyleAccessSetup: Equatable {
     }
 
     /// At launch: a start the user made before quitting (or before "Restart
-    /// Jot" or System Settings' "Quit & Reopen") carries on.
+    /// Jott" or System Settings' "Quit & Reopen") carries on.
     static func resume(requestedAt: Date?, now: Date, readable: Bool) -> (setup: Self, resume: Resume) {
         guard let requestedAt else { return (Self(), .nothing) }
         let age = now.timeIntervalSince(requestedAt)

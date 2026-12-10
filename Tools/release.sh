@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds, notarizes and publishes a Jot release in one go, so that installed
+# Builds, notarizes and publishes a Jott release in one go, so that installed
 # copies update themselves (docs/DESIGN.md, "Updates"; DISTRIBUTING.md).
 #
 #   Tools/release.sh [--dry-run] [--repo owner/name] <version>
@@ -19,10 +19,10 @@
 #      destination upload), then polls `xcodebuild -exportNotarizedApp` for
 #      the stapled app (DISTRIBUTING.md, "Through the Xcode account").
 #   5. Verifies the notarized app and its nested helper (codesign, spctl).
-#   6. Builds the four release files from it: Jot-<v>.dmg for new users
-#      (Tools/make-dmg.sh), and for updates Jot-<v>.update.zip (the app
-#      without its model files), Jot-<v>.full.zip (the whole app, used when
-#      the models change) and Jot-<v>.update.json (`JotUpdater manifest`).
+#   6. Builds the four release files from it: Jott-<v>.dmg for new users
+#      (Tools/make-dmg.sh), and for updates Jott-<v>.update.zip (the app
+#      without its model files), Jott-<v>.full.zip (the whole app, used when
+#      the models change) and Jott-<v>.update.json (`JotUpdater manifest`).
 #      The updater never downloads the disk image.
 #   7. Runs the update checks against its own output (`JotUpdater verify-release`).
 #   8. Tags v<version>, pushes the tag and creates the GitHub release with the
@@ -58,7 +58,7 @@ VERSION="$1"
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SRC"
-APP_NAME="Jot"
+APP_NAME="Jott"
 BUNDLE_ID="${BUNDLE_ID:-app.jot.Jot}"
 OUT="build/release-$VERSION"
 BUILD_DIR="$OUT/build"
@@ -157,7 +157,7 @@ plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Inf
 plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace JotUpdateRepository -string "$REPO" "$APP/Contents/Info.plist"
 # Re-seal the app only; the nested helper keeps its own signature.
-codesign --force --options runtime --entitlements Jot.entitlements --sign "$DEV_IDENTITY" "$APP"
+codesign --force --options runtime --entitlements Jott.entitlements --sign "$DEV_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 
 step "Making the archive"

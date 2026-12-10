@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where the learned style lives: one versioned JSON file in
-/// `~/Library/Application Support/Jot/Style/`, a folder only the user can
+/// `~/Library/Application Support/Jott/Style/`, a folder only the user can
 /// open (0700; the file 0600). "Forget my style" deletes the folder. The
 /// test runner compiles this file.
 struct PersonalStyleStore: Sendable {

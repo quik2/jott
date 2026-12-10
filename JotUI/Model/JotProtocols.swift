@@ -19,12 +19,12 @@ protocol HistoryStoring: AnyObject, Observable {
     /// gets its text in `entries`; nothing is pasted.
     func retry(_ id: DictationEntry.ID) async -> DictationRetryResult
     /// The names "Use what's on screen" added to Whisper's prompt, by entry,
-    /// for dictations made since Jot started. Kept in memory only, never
+    /// for dictations made since Jott started. Kept in memory only, never
     /// written to history: an entry from before this launch has none.
     var screenWords: [DictationEntry.ID: [String]] { get }
 }
 
-/// Words Jot should always spell right.
+/// Words Jott should always spell right.
 @MainActor
 protocol DictionaryStoring: AnyObject, Observable {
     /// In the order the user added them (oldest first).
@@ -32,7 +32,7 @@ protocol DictionaryStoring: AnyObject, Observable {
     func add(_ word: String) -> DictionaryAddResult
     func remove(_ word: String)
 
-    /// "When Jot hears X, write Y", in the order added (oldest first).
+    /// "When Jott hears X, write Y", in the order added (oldest first).
     var replacements: [DictionaryReplacement] { get }
     func addReplacement(heard: String, written: String) -> ReplacementAddResult
     func removeReplacement(_ id: DictionaryReplacement.ID)
@@ -76,7 +76,7 @@ protocol SettingsStoring: AnyObject, Observable {
 
     var soundsEnabled: Bool { get set }
     var openAtLogin: Bool { get set }
-    /// Light, dark or the system's, for Jot's windows only (not the pill).
+    /// Light, dark or the system's, for Jott's windows only (not the pill).
     var windowAppearance: JotWindowAppearance { get set }
     /// Where the floating pill sits; dragging the pill changes it too.
     var pillPosition: JotPillPosition { get set }
@@ -113,7 +113,7 @@ protocol DictationActivityProviding: AnyObject, Observable {
     /// True while the user physically holds the current shortcut.
     var isShortcutPressed: Bool { get }
     var phase: DictationPhase { get }
-    /// The last text Jot produced. The setup "Try it" step shows it.
+    /// The last text Jott produced. The setup "Try it" step shows it.
     var lastTranscript: String? { get }
     /// True when dictation results are typed into the focused field by the
     /// app itself (the real app does, as it does in any other app). Then a
@@ -133,7 +133,7 @@ protocol InputLevelProviding: AnyObject, Observable {
     func stopMonitoring()
 }
 
-/// Everything a Jot window needs, handed down through the environment.
+/// Everything a Jott window needs, handed down through the environment.
 @MainActor
 @Observable
 final class JotServices {

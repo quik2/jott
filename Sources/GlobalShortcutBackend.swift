@@ -3,7 +3,7 @@ import os.log
 
 private let shortcutLog = OSLog(subsystem: AppName.bundleIdentifier, category: "Shortcuts")
 
-/// Marks every key event Jot posts itself (its ⌘V and Return), so its own
+/// Marks every key event Jott posts itself (its ⌘V and Return), so its own
 /// event tap can tell them from the keyboard: a synthetic ⌘V carries only
 /// the Command flag, and read as keyboard input it would say every other
 /// modifier (a held Right Option or Control dictation key) had been let go.
@@ -40,7 +40,7 @@ final class GlobalShortcutBackend {
 
     var onInputEvent: ((ShortcutInputEvent) -> ShortcutConsumeDecision)?
     var onEscapeKeyPressed: (() -> Bool)?
-    /// ⌘Z from the keyboard (Jot's own events excluded). Observed, never consumed.
+    /// ⌘Z from the keyboard (Jott's own events excluded). Observed, never consumed.
     var onUndoKeyPressed: (() -> Void)?
 
     func start() throws {
@@ -128,7 +128,7 @@ final class GlobalShortcutBackend {
             return Unmanaged.passUnretained(event)
 
         case .flagsChanged, .keyDown, .keyUp:
-            // Jot's own paste and Return: not the user's keys.
+            // Jott's own paste and Return: not the user's keys.
             if JotSyntheticEvent.isMarked(event) { return Unmanaged.passUnretained(event) }
             guard let nsEvent = NSEvent(cgEvent: event) else {
                 return Unmanaged.passUnretained(event)

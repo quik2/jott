@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Drives the Jot pill: a floating glass pebble centred 14 pt above the Dock
+/// Drives the Jott pill: a floating glass pebble centred 14 pt above the Dock
 /// that is always visible once setup is complete (a 44 x 14 pebble when idle).
 /// Views and window live in `Sources/FlowPill/`; this class keeps the method
 /// names AppState has always called and maps them onto pill states.

@@ -9,7 +9,7 @@ struct JotWritingView: View {
 
     var body: some View {
         JotPage(title: JotSection.writing.title,
-                subtitle: "How Jot turns what you say into text.") {
+                subtitle: "How Jott turns what you say into text.") {
             VStack(alignment: .leading, spacing: JotSettingsLayout.groupGap) { groups }
                 .padding(.top, JotLayout.headerGap)
         }
@@ -195,7 +195,7 @@ extension AppKind {
 
 // MARK: - Your texting style
 
-/// "Your texting style": Jot learns, once and on this Mac, how the user
+/// "Your texting style": Jott learns, once and on this Mac, how the user
 /// writes in their sent messages, so a dictated text sounds like them.
 /// Nothing is read until the user clicks Learn; when macOS needs Full Disk
 /// Access first, "Allow Access" walks through it and learning starts by
@@ -236,7 +236,7 @@ private struct JotTextingStyleGroup: View {
             }
         case .needsPermission:
             JotSettingsRow("Your texting style",
-                           subtitle: "Jot needs Full Disk Access to read your sent messages.") {
+                           subtitle: "Jott needs Full Disk Access to read your sent messages.") {
                 HStack(spacing: 8) {
                     if service.hasSavedStyle { cancelButton }
                     Button("Allow Access") { service.allowAccess() }
@@ -246,12 +246,12 @@ private struct JotTextingStyleGroup: View {
         case .waitingForAccess(let restartSuggested):
             JotSettingsRow("Waiting for Full Disk Access",
                            subtitle: restartSuggested
-                               ? "Switched it on? macOS may need Jot to restart first."
-                               : "In System Settings, drag Jot into the list and switch it on.") {
+                               ? "Switched it on? macOS may need Jott to restart first."
+                               : "In System Settings, drag Jott into the list and switch it on.") {
                 HStack(spacing: 8) {
                     cancelButton
                     if restartSuggested {
-                        Button("Restart Jot") { service.restart() }
+                        Button("Restart Jott") { service.restart() }
                             .jotSecondaryButton()
                     } else {
                         Button("Open System Settings") { service.allowAccess() }
@@ -325,7 +325,7 @@ private struct JotPersonalStyleExamplesSheet: View {
             .padding(.bottom, 14)
 
             if examples.isEmpty {
-                Text("No examples left. Jot still uses the summary.")
+                Text("No examples left. Jott still uses the summary.")
                     .font(JotFont.row)
                     .foregroundStyle(JotColor.secondary)
                     .padding(.horizontal, JotMetric.cardPaddingH)

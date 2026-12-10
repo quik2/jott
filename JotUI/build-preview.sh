@@ -96,8 +96,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>local.jot.ui-preview</string>
-  <key>CFBundleName</key><string>Jot</string>
-  <key>CFBundleDisplayName</key><string>Jot</string>
+  <key>CFBundleName</key><string>Jott</string>
+  <key>CFBundleDisplayName</key><string>Jott</string>
   <key>CFBundleExecutable</key><string>JotPreview</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>

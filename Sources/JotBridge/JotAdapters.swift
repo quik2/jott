@@ -6,7 +6,7 @@ import CoreAudio
 import Foundation
 import Observation
 
-// Adapters that plug the real app into the Jot window and setup
+// Adapters that plug the real app into the Jott window and setup
 // (JotUI/Model/JotProtocols.swift). Each mirrors AppState's @Published
 // values into @Observable storage so an open window updates live. The pure
 // conversions live in JotBridgeCore.swift (unit-tested).
@@ -390,7 +390,7 @@ final class JotPermissionsAdapter: PermissionsProviding {
         appState.openMicrophoneSettings()
     }
 
-    /// Asks the system to list Jot under Accessibility (once) and opens that pane.
+    /// Asks the system to list Jott under Accessibility (once) and opens that pane.
     func openAccessibilitySettings() {
         appState.openAccessibilitySettings()
     }
