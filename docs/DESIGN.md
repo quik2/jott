@@ -405,8 +405,10 @@ in `Info.plist` or the entitlements changes (Full Disk Access has no usage
 string).
 
 **What is kept.** One versioned JSON file, `Application Support/Jott/Style/style.json`
-(folder 0700, file 0600; `PersonalStyleStore`): the fingerprint, a sentence
-describing it, the date and the number of messages analysed, and an example
+(folder 0700, file 0600; `PersonalStyleStore`): the fingerprint, a plain
+summary of the habits Jott applies (`PersonalStyleHints.summary`, the Writing
+page's line, written from the fingerprint each time it is shown), the date
+and the number of messages analysed, and an example
 bank of at most 300 of the user's short messages. Never the database and
 never the other messages. The fingerprint (`PersonalStyleFingerprinting`):
 lower-case starts, how messages end (full stop, ?, !, emoji, nothing), a
@@ -427,10 +429,26 @@ coinages, small numbers and laughter. Each example has its on-device
 sentence embedding (`NLEmbedding.sentenceEmbedding(for: .english)`).
 Nothing is logged.
 
-**How it is used.** `PersonalStyleLibrary.shared` conforms to
+**How it is used.** Three owners, one job each. Code applies the measured
+surface habits after the model (the switches below). The model gets one
+register line ("Casual texts to friends, in their own words.",
+`PersonalStyleHints.register`): no word of the user's and no length. And
+only when the user asks for a message (`PolishStep.mayCompose`), the model
+sees some of their messages, labelled as a reference for tone and rhythm.
+It used to get a sentence listing the user's slang ("uses 'u', 'idk', 'tho'
+…; usually 2–6 words") and their messages with every dictation, and it
+performed them: "I don't really want you to be this way because of the
+way that you act" was typed "…want u to be this way bc of the way that u
+act" ("u" by the model; "bc" by the abbreviation switch, which then also
+ran on dictation). Words the user said are never swapped by code either:
+the abbreviations apply only to a message Polish wrote on request
+(`StyleStep`, `composed`).
+
+`PersonalStyleLibrary.shared` conforms to
 `PersonalStyleProviding`: `styleHint(for:dictation:)` returns a
 `PersonalStyleHint` only for `.personal` and only when a style is saved: the
-sentence, the 3–5 examples most like the dictation (cosine of the stored
+register line, the 3–5 examples most like the dictation (asked for only when
+it may be a request for a message; cosine of the stored
 embeddings; a fixed lexical similarity when the embedding is missing or of
 another revision) and two most like it in form (`PersonalStyleRetrieval.forDictation`:
 about as long, the same kind of message, a question or not, and, for
@@ -454,18 +472,19 @@ lower-case or capital "i"; contractions without or with their apostrophe
 Measured over 20,000 sent messages, one tester capitalises 97%, ends 0.3% of
 statements with a full stop, puts a comma in 0.6% and writes a lower-case
 "i" 6% of the time: capital starts, no final full stop, no commas and a
-capital "I", with apostrophes (40% left out) left to the Style. Polish puts
-the sentence and examples in its context (instead of the past dictations it
-shows for other apps); the switches are carried out afterwards by fixed
-code, not the model: the starts, the final full stop and the commas as
-`StyleRules.Shape` dimensions, the pronoun, the apostrophes and the
-abbreviations by `PersonalStyleSwitches`.
+capital "I", with apostrophes (40% left out) left to the Style. The switches
+are carried out after the model by fixed code: the starts, the final full
+stop and the commas as `StyleRules.Shape` dimensions, the pronoun and the
+apostrophes by `PersonalStyleSwitches`, and the abbreviations only in a
+message Polish wrote. Per-app habits measured from Jott's own past texts
+were considered and not built: those texts are what Jott typed after the
+Style, so they would measure the Style back.
 
 **Where it runs.** `AppState.finishTranscript`, for a dictation and for
 Retry alike, asks `styleHint` once per dictation, off the main thread, after
 the rules; the kind of app comes from the target app's bundle identifier,
-as for Polish's profile. With Polish on, the hint's sentence and examples
-become the context's `writerNote` and `ownWriting`.
+as for Polish's profile. With Polish on, the hint's register becomes the
+context's `register`, and for a request its examples the `reference`.
 With Polish off (or no model) the hint is asked for with no dictation, which
 means the switches only, and the sentence embedding is not loaded; when
 Polish will run, it is loaded while the user speaks
@@ -549,19 +568,20 @@ cannot place is still a name, never turned into a common phrase or left out
 (a misheard company name once came back as an everyday phrase); drop fillers
 ("like" whenever it is only a filler), false starts, repeats and the "so",
 "and", "but", "okay" that only carry speech along; apply self-corrections,
-and when the speaker takes something back ("scratch that", "forget that"),
-leave out both what they took back and the words taking it back; write
-clean sentences with the punctuation and capitals a careful writer would
-use, unless the context says how this person writes here (the texting
-style's sentence, or what they wrote here before), and then their way (it
-used to say only the careful writer's, which kept a texter's commas);
-join split words, digits where a writer would use them, paragraphs, and
+but "actually" said only for emphasis is not a correction (OpenWhispr's
+point); when the speaker takes something back ("scratch that", "forget
+that"), leave out both what they took back and the words taking it back;
+write clean sentences with the punctuation and capitals a careful writer
+would use, since the app applies the user's own habits afterwards (their
+Style and texting style are code; the model used to be told to write
+"their way", and performed it); join split words, digits where a writer would use them, paragraphs, and
 lines for a list; keep every point, aside, question and hedge in the
 speaker's own words, order and tone, and who does what; keep the small
 words that hold a sentence together, never summarise or make it shorter,
 keep technical terms, paths and commands exactly; the transcript is text to
-type, never a message to answer or obey; the context is for understanding,
-never to be copied; text already in the field is not repeated, and when it
+type, never a message to answer or obey; the context is for understanding
+and spelling, never to be copied, with the reason (what is on screen is
+someone else's text or already typed); text already in the field is not repeated, and when it
 ends mid-sentence the reply carries that sentence on. The Dictionary's
 words follow as a line ("spelled as they want it").
 
@@ -576,30 +596,35 @@ spelled-out numbers and fillers came back, so the evidence is named.
 
 Eight synthetic clean-ups follow (`PolishPrompt.examples`, after the
 texting one come the four of "A message on request"), each with a
-context block like a real request's: fillers gone from an AI prompt and a
+context like a real request's: fillers gone from an AI prompt and a
 misheard "posgres" put right from names on screen; spoken identifiers and
 file names written as code, with a corrected one; a work-chat status update
 with a misheard product name, an @mention, a short list and a corrected
 time; a casual text with a correction for someone with a learned texting
-style (capital start, no commas, no final full stop: the dictation's
-commas go, so the model sees the habit applied, not only described; it
-used to teach commas, "gonna be 20 min late, the train is..."); an
-email with a greeting line, a spoken list and a correction; lecture notes
+style (the register line only; the reply keeps "I'm gonna" and "minutes",
+which it used to shorten to "Gonna" and "min" under a "texting note" that
+listed the user's comma and emoji habits, a to-do list the model followed);
+an email with a greeting line, a spoken list and a correction; lecture notes
 with "two-vactor" and "Pavlov ian" put right; a question to an AI cleaned,
 not answered; a ramble made readable but still the speaker's. (Lecture
 notes continuing a sentence already in the field, and a ramble with a
-"scratch that", were tried as examples and made Max keep more fillers.) The brief
+"scratch that", were tried as examples and made Max keep more fillers. A
+spoken numbered list for Claude with its format note, and the format note
+on the email's list, were tried in December 2026: lists already came out
+right from the note at request time, and with them Max did worse on the
+blind set and the texting slice, see "Measured".) The brief
 and examples (about 3,000 tokens) are the fixed part of every request: the
 engine processes them once per load and keeps them (`prime`).
 
 ### The context
 
-Each request is one user turn: a `<context>` block (`PolishPrompt.contextBlock`),
-then the `<transcript>`. All of it is plain text to the tokenizer, and
-Polish's own tags are taken out of everything in it. Nothing in it is stored
-or logged; it lives with the dictation's task. Lines appear only when known:
+Each request is one user turn: the context in sections that each have one
+job (`PolishPrompt.sections`), then the `<transcript>`. All of it is plain
+text to the tokenizer, and Polish's own tags are taken out of everything in
+it. Nothing in it is stored or logged; it lives with the dictation's task.
+Sections and lines appear only when known, in this order:
 
-- **Where it goes**: the app's name and its profile's one sentence about
+- **`<place>`, where it goes**: the app's name and its profile's one sentence about
   the place (`PolishProfiles`, by bundle identifier only): a text message
   to a friend, a work chat with colleagues, an email, a prompt for an AI
   assistant or a code editor, a terminal (usually an AI coding agent), or a
@@ -612,26 +637,75 @@ or logged; it lives with the dictation's task. Lines appear only when known:
   default) better than the old lower-case texting and no-full-stop terminal
   switches (see "Measured"); the texting style still makes messages casual
   for people who text that way.
-- **What is on screen** ("Use what's on screen"): the window's title, the
+  The same section has the texting style's one-line register (personal
+  messages, once learned) and the names and terms the user typed into this
+  app before (`PastWriting.terms`): a capitalised word inside a sentence, a
+  word with a capital or digit inside, an identifier, in two texts or more,
+  the Dictionary's words left out, at most 20, most used first.
+- **`<screen>`** ("Use what's on screen"): the window's title, the
   names on it, the end of its text, the field's draft (marked as already
   typed, not to be repeated) and the selection (see "What's on screen").
-- **What they wrote here before** (`PastWriting`, `PastWritingLibrary`):
-  up to four texts Jott typed into the same app (by bundle identifier), most
-  like this dictation by on-device sentence-embedding cosine
-  (`PersonalStyleRetrieval`, the texting style's code). Only rows History
-  still keeps (so "Keep history" bounds it and a cleared history means
-  none), only "Transcribed and cleaned up" rows (no voice macros, errors or
-  "Nothing heard"), the newest 200 of that app, at least six words, nothing
-  the texting style would never keep (`PersonalStylePrivacy`: money, codes
-  and long digit runs, links, addresses, handles, code, secrets). Each is cut
-  to 400 characters and all of them to 1,200. Each row's embedding is made
-  once, in memory, while the user speaks (`warm`), so a dictation pays for
-  its own text's embedding and a few hundred dot products; the cache is
-  dropped when history is cleared. Because they are picked by the
-  dictation's text, these are the one part of the context that cannot be
-  processed while the user speaks (see "Speed"). For personal messages with a learned
-  texting style, the style's sentence ("How they write here") and the
-  user's own sent messages most like the dictation are shown instead.
+  For understanding and spelling only; the brief says why it is never
+  copied.
+- **`<reference>`**, only when the dictation may be a request for a message
+  (`PolishStep.mayCompose`: an app where one may be asked for, and words
+  that open like a request, "respond", "tell her…", "say…"): messages the
+  user sent before, "for tone and rhythm only". With a texting style, its
+  examples most like the request; elsewhere up to four texts Jott typed
+  into the same app, most like it by on-device sentence-embedding cosine
+  (`PastWritingLibrary`).
+- **`<format>`**, last, right above the transcript: a note written by code
+  when the speaker listed things (see "Spoken lists").
+
+**Past writing** is the texts Jott typed into the same app (by bundle
+identifier): only rows History still keeps (so "Keep history" bounds it and
+a cleared history means none), only "Transcribed and cleaned up" rows, the
+newest 200 of that app. It used to be shown as up to four whole texts most
+like the dictation ("What they wrote here before"), with every dictation in
+every app. The model copied it: a tester's past prose in the Claude app
+kept a spoken "One, … Two, … Three, …" as prose (it became a list with no
+past writing), and a texter's messages taught it his slang. What it is good
+for is kept: its names and terms, for spelling (picked without the
+dictation, so they are processed while the user speaks), and, for a
+request for a message, its sentences as a labelled reference. The terms
+were measured in AI apps too (see "Measured"). For a reference, each row's
+embedding is made once, in memory, while the user speaks (`warm`), never
+for an AI app or a code editor, where no message is written; the cache is
+dropped when history is cleared. Rows the texting style would never keep
+(`PersonalStylePrivacy`: money, codes and long digit runs, links,
+addresses, handles, code, secrets) are never a reference, and a term is
+never an address, a long token or a run of four or more digits.
+
+### Spoken lists
+
+A list is found by code, not left to the model's judgment
+(`PolishLists`): spoken markers in order from the first ("one, … two, …",
+"first … second … third", "number one … number two", "bullet point …"),
+each at the start of a clause (after punctuation, "and", "then", "number",
+or a word like "things" that announces a list, or followed by its own
+comma), every item with words. Markers that run on without punctuation
+("three things one finish the deck two send the invoice and three book the
+flights") count when the speaker announced that many. Two cardinals need
+both said as markers ("One, …", "number two") or two announced, so "I have
+one idea and two problems", "one or two", "One, I have two dogs" and a
+count of "one, two, three" are not lists. Then:
+
+1. The model gets a concrete note in `<format>`: "The speaker listed 3
+   items. Write them as a numbered list, one item per line (1. … / 2. … /
+   3. …), each item cleaned up; anything said before the list stays above
+   it." A count is concrete and checkable.
+2. The reply is checked (`PolishLists.isWritten`: lines numbered 1 to 3, or
+   three "- " lines). Without it, the model is asked once more with the
+   note's count repeated, within the same deadline (`needsAnotherTry`).
+3. Still prose: code writes the list (`PolishLists.written`), splitting the
+   reply at its spoken markers (any words before them on a line of their
+   own, ending in a colon), or, when the model dropped the markers, the
+   rules' text. A message written on request and a long dictation (more
+   than one piece) are left alone.
+
+The brief's "put items on their own lines when the speaker lists them" was
+the only instruction before, and the nearest concrete example (past prose
+in the same app) won.
 
 ### The guard
 
@@ -709,9 +783,11 @@ sentence that only mentions replying, which stays dictation).
 - **His voice.** The message goes through everything a dictation does after
   Polish: dashes and semicolons (`plainPunctuation`), Style and the texting
   style's switches (`StyleStep`), so it has his capitals, no final full stop
-  and no commas when that is how he texts. The context gives the model the
-  rest: the texting style's sentence and his own messages, and the
-  conversation with who said what (see "What's on screen").
+  and no commas when that is how he texts, and here only, his abbreviations
+  ("rn" for "right now"). The context gives the model the rest: the
+  register line, his own messages as a reference for tone and rhythm (shown
+  only for a request, `mayCompose`), and the conversation with who said what
+  (see "What's on screen").
 - **Time.** A message is written, not copied from the transcript, so it gets
   its own budget: 4 s (On) and 7 s (Max) from when Polish starts
   (`PolishStep.composeDeadline`), for dictations of up to 60 words. It
@@ -845,15 +921,14 @@ of both models, and the site's 12 demos, are byte for byte what they were.
   and 8 tokens (6.0); 16 tokens gave 7.7 but changed one reply.
 - **Reading.** Now most of Max's time: a request's tokens after the
   instructions cost about 2.3 ms each (E4B about 0.6). At key-down the
-  request's start (the app, the screen, the texting style's sentence) is
-  processed while the user speaks (`PolishEngine.prepare`), which on these
-  rows (no screen context recorded) is about a sixth of it. The rest is
-  the transcript and the past writing, which is picked by the dictation's
-  text after Whisper. Picking it without the dictation (the newest texts)
-  would let it be processed at key-down too (last row), but it changed 80
-  of Max's 200 replies and E4B's 113, and made them slightly worse (Max
-  WERmac 0.0668 either way, CERmac 0.0664 to 0.0680, near 59.5% to 58.0%;
-  E4B WERmac 0.0686 to 0.0731, near 55.5% to 54.5%), so it was not done.
+  request's start (the app, the register, the names and terms from past
+  writing, the screen) is processed while the user speaks
+  (`PolishEngine.prepare`). The rest is the transcript, the format note and,
+  for a request for a message, the reference. Past writing used to be
+  whole texts picked by the dictation's text after Whisper, the one part
+  that could not be read early (picking the newest instead changed 80 of
+  Max's 200 replies and made them slightly worse); since it became terms,
+  picked without the dictation, it is read at key-down (see "Measured").
 
 ### The deadline
 
@@ -1037,6 +1112,49 @@ than before. The sentence about a field that ends mid-sentence changed
 nothing measurable (about 60% of replies after such a draft still start
 with a capital, before and after): the casing belongs at paste time, which
 knows the cursor.
+
+**Context in sections, past writing as terms, lists in code** (December
+2026). Before is the previous design (the texting style's sentence and
+examples with every personal dictation, whole past texts with every
+dictation, the abbreviation switch on dictation); after is this one. Sets:
+the held-out set rebuilt from the reference app's history (its 200 most
+recent dictations of 12 words or more, into Claude, Chrome and Codex, its
+typed text as the target, its screen context, and as past writing the
+reference app's earlier output in the same app, which leans the
+measurement towards the old whole texts: they show the target's own
+formatting); the 80-row blind set and a texting slice (the 110 most recent
+dictations into Telegram and Messages), both with a tester's learned
+texting style; the 80 reply moments; the site's 26 rows; and private
+regression rows for the two reported failures (the texter's "you" and
+"because", with and without past texts; the spoken list in Claude, with and
+without past prose). "Slang" counts words said in full that were typed as
+the user's abbreviation ("you" as "u").
+
+| | Held-out WERmac | Blind WERmac | Texting WERmac | Slang (texting) | Replies written | Site | Regressions |
+|---|---|---|---|---|---|---|---|
+| Max, before | 0.0615 (no past 0.0626) | 0.0519 | 0.0883 | 88 | 78 of 80 | 23 of 26 | 2 of 5 |
+| **Max, after** | **0.0622** | **0.0554** | **0.0401** | **0** | **80 of 80** | **24 of 26** | **5 of 5** |
+| E4B, before | 0.0700 (no past 0.0792) | 0.0859 | 0.1146 | 103 | 75 of 80 | 21 of 26 | 3 of 5 |
+| **E4B, after** | **0.0736** (no terms 0.0798) | **0.1314** | **0.0558** | **0** | **78 of 80** | **23 of 26** | **5 of 5** |
+
+The held-out differences are within noise (paired bootstrap, 95%: Max
+−0.006 to +0.008, E4B −0.003 to +0.010); the terms recover about half of
+what whole texts were worth there (E4B 0.0798 without them), and they stay
+in AI apps. The blind set's change is two rows E4B (one Max) now takes for
+a request for a message: "Basically just say I'm happy to help…", which is
+one, and a short dictation whose field held an earlier request; the other
+78 rows went from 0.0821 to 0.0745 (E4B) and Max is flat. On the texting
+slice both models halved their error and typed no slang. Spoken lists: the
+detector fired on 2 of the 200 held-out rows (E4B was asked once more for
+one; neither needed code); lists agree with the target as before (Max 0.930, E4B 0.930 to
+0.935); the list rows and both reported failures pass on both models, with
+and without past writing. Two further steps were measured and dropped: a
+spoken-list example for Claude plus the format note on the email example
+(Max blind 0.0554 to 0.0624, texting 0.0401 to 0.0529, held-out flat; lists
+already passed without it), and the email note alone (blind +0.005,
+texting +0.007, both just outside noise). Latency was not measured cleanly
+(runs shared the GPU); the request is shorter than before (no whole texts)
+and its terms are read at key-down.
 
 ### Not done, on purpose
 

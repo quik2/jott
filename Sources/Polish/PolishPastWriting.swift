@@ -59,6 +59,67 @@ enum PastWriting {
         return chosen
     }
 
+    /// Names and terms the user typed in this app before, most used first:
+    /// a capitalised word inside a sentence ("Supabase", "Maya"), a word
+    /// with a capital or digit inside ("iPhone", "PolishEval", "GPT4"), an
+    /// identifier ("user_id", "config.json"). A term needs two texts, and
+    /// the Dictionary's words (already in the brief) are left out. This is
+    /// what past writing is good for: spelling. Its sentences are never
+    /// shown, because the model copied them (wording, slang, a prose format
+    /// over a spoken list). Picked without the dictation, so the model
+    /// reads it while the user speaks.
+    static func terms(in texts: [String], excluding dictionary: [String] = [],
+                      limit: Int = PolishPrompt.Context.maxTerms) -> [String] {
+        let skip = Set(dictionary.map { $0.lowercased() }).union(["i", "i'm", "i'll", "i'd", "i've", "ok", "okay"])
+        var count: [String: Int] = [:]
+        var order: [String] = []
+        for text in texts.prefix(maxCandidates) {
+            let ns = text as NSString
+            var seen: Set<String> = []
+            for match in termPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                var word = ns.substring(with: match.range)
+                if word.hasSuffix("'s") || word.hasSuffix("\u{2019}s") { word = String(word.dropLast(2)) }
+                guard isTerm(word, sentenceStart: startsSentence(ns, at: match.range.location)),
+                      !skip.contains(word.lowercased()), seen.insert(word).inserted else { continue }
+                if count[word] == nil { order.append(word) }
+                count[word, default: 0] += 1
+            }
+        }
+        return order.enumerated()
+            .filter { count[$0.element, default: 0] >= 2 }
+            .sorted { count[$0.element]! != count[$1.element]! ? count[$0.element]! > count[$1.element]! : $0.offset < $1.offset }
+            .prefix(limit).map(\.element)
+    }
+
+    private static let termPattern = try! NSRegularExpression(
+        pattern: "(?<![\\p{L}\\p{N}_@/.])[\\p{L}][\\p{L}\\p{N}_]*(?:[.'\u{2019}][\\p{L}\\p{N}_]+)*")
+
+    /// A name or term: a capital inside, a capital first outside a
+    /// sentence's start, a digit or "_" inside, or a dotted name. Never an
+    /// address, a long token or anything with four or more digits.
+    private static func isTerm(_ word: String, sentenceStart: Bool) -> Bool {
+        guard word.count >= 2, word.count <= 30, word.filter(\.isNumber).count < 4 else { return false }
+        let inner = word.dropFirst()
+        if inner.contains(where: \.isUppercase) && inner.contains(where: \.isLowercase) { return true }
+        if word.count >= 2, word.allSatisfy({ $0.isUppercase || $0.isNumber }), word.contains(where: \.isLetter) {
+            return word.count <= 6
+        }
+        if word.contains("_") { return true }
+        if word.contains("."), word.split(separator: ".").allSatisfy({ $0.count >= 2 }) { return true }
+        if inner.contains(where: \.isNumber), word.first?.isLetter == true { return true }
+        return word.first?.isUppercase == true && !sentenceStart
+    }
+
+    /// After a sentence's end, at a line's start (past a list marker such as
+    /// "- " or "2. "), or at the text's start.
+    private static func startsSentence(_ text: NSString, at location: Int) -> Bool {
+        let before = text.substring(to: location)
+        let line = before.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        if line.allSatisfy({ " \t-*\u{2022}>#()\"'.0123456789".contains($0) }) { return true }
+        let last = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'(\u{201C}\u{2018}")).last
+        return last.map { ".!?:".contains($0) } ?? true
+    }
+
     /// At most `maxCharacters`, ending at a sentence end when there is one
     /// in the second half, else at a word end, with an ellipsis.
     static func shortened(_ text: String) -> String {

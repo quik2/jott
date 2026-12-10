@@ -278,64 +278,6 @@ enum PersonalStyleFingerprinting {
 
     // MARK: - Description
 
-    /// One sentence for Polish's prompt and the Style page, e.g. "Writes in
-    /// lowercase, almost never ends with a full stop, uses ‘rn’, ‘tmrw’;
-    /// uses emoji rarely (😭, 💀); usually 6–12 words."
-    static func describe(_ f: PersonalStyleFingerprint) -> String {
-        var habits: [String] = []
-        let switches = PersonalStyleHints.switches(f)
-        let lowerI = switches.lowercaseI == true
-        if switches.lowercaseStart == true {
-            habits.append(lowerI ? "writes in lowercase, even \u{2018}i\u{2019}" : "writes in lowercase")
-        } else if f.lowercaseStart >= 0.5 {
-            habits.append("often starts messages in lowercase")
-        } else if f.lowercaseStart <= 0.2 {
-            habits.append("starts messages with a capital letter")
-        }
-        if f.fullStopOnStatements <= 0.05 {
-            habits.append("almost never ends with a full stop")
-        } else if f.fullStopOnStatements <= 0.25 {
-            habits.append("rarely ends with a full stop")
-        } else if f.fullStopOnStatements >= 0.6 {
-            habits.append("usually ends with a full stop")
-        }
-        if f.endsWithExclamation >= 0.25 { habits.append("often ends with \u{2018}!\u{2019}") }
-        if f.contractionCount >= PersonalStyleHints.minimumUses && f.apostropheFree >= 0.6 {
-            habits.append("leaves out apostrophes (dont, im)")
-        }
-        if switches.dropCommas == true { habits.append("hardly uses commas") }
-        let abbreviations = f.abbreviations.filter { $0.count >= 3 && $0.count >= f.messageCount / 500 }.prefix(5)
-        if !abbreviations.isEmpty {
-            habits.append("uses " + abbreviations.map { "\u{2018}\($0.abbreviation)\u{2019}" }.joined(separator: ", "))
-        }
-        let coinages = f.frequentWords.prefix(3)
-        if !coinages.isEmpty {
-            habits.append("writes " + coinages.map { "\u{2018}\($0.value)\u{2019}" }.joined(separator: ", "))
-        }
-
-        var parts: [String] = []
-        if !habits.isEmpty { parts.append(habits.joined(separator: ", ")) }
-        let shown = f.topEmojis.prefix(3).map(\.value).joined(separator: ", ")
-        switch f.emojiMessages {
-        case ..<PersonalStyleHints.emojiMessagesAtLeast: parts.append("hardly ever uses emoji")
-        case ..<0.1: parts.append("uses emoji rarely (\(shown))")
-        case ..<0.3: parts.append("uses emoji sometimes (\(shown))")
-        default: parts.append("uses emoji often (\(shown))")
-        }
-        var length = lengthPhrase(f)
-        if f.splitShare >= 0.3 { length += ", often over several messages in a row" }
-        parts.append(length)
-        let sentence = parts.joined(separator: "; ") + "."
-        return sentence.prefix(1).uppercased() + sentence.dropFirst()
-    }
-
-    static func lengthPhrase(_ f: PersonalStyleFingerprint) -> String {
-        let low = Int(f.p25Words.rounded()), high = Int(f.p75Words.rounded())
-        if high <= 2 { return "usually a word or two" }
-        if low == high { return "usually about \(low) words" }
-        return "usually \(max(low, 1))\u{2013}\(high) words"
-    }
-
     // MARK: - Pieces
 
     enum Ending { case fullStop, question, exclamation, emoji, bare, other }

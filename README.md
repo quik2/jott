@@ -26,10 +26,11 @@ account, no subscription and nothing uploaded. Jott is free and open source.
   removed by a fixed set of rules, every time.
 - **Polish (optional).** An AI model that runs on your Mac (Gemma 4) then
   writes what you meant to type: it knows which app the text goes to, what
-  is on screen there and how you have written there before, so it fixes
-  misheard names and words, drops fillers and false starts, applies your
-  corrections, and punctuates, paragraphs and lists the way the place
-  calls for, in your words. A reply that is broken (empty, an answer
+  is on screen there and the names and terms you have typed there before,
+  so it fixes misheard names and words, drops fillers and false starts,
+  applies your corrections, and punctuates and paragraphs the way the place
+  calls for, in your words. Say "one, … two, … three" and you get a
+  numbered list. A reply that is broken (empty, an answer
   instead of your text, far too long or short) is thrown away for the
   rule-cleaned text. The model (4.7 GB) downloads in the background as soon
   as setup opens; you can dictate meanwhile. With Polish off, Jott works exactly as without it. Don't like a
@@ -38,16 +39,16 @@ account, no subscription and nothing uploaded. Jott is free and open source.
 - **Replies in your voice (with Polish).** In a conversation, say
   "respond", "reply" or "tell her I'm down but at 7" on the same key, and
   Jott writes the message you would send, from the conversation on screen
-  (in Messages it knows who said what) and in your texting style. Anything
+  (in Messages it knows who said what) and in the voice of your texts. Anything
   else you say is typed as before. If no reply can be written in time,
   nothing is typed and the pill says so.
 - **Your texting style (optional).** Jott can learn, on your Mac, how you
-  write in the messages you send (lower case or not, full stops, commas, "rn"
-  and "lmk", your emoji), so a dictated text sounds like you. What it
-  measures with confidence wins over the Style you chose for personal
-  messages. Once learned, texts
-  you dictate into Messages and other messaging apps follow it, with or
-  without Polish; your replacements and Dictionary words are left as they are.
+  format the messages you send (a capital first letter or not, a period at
+  the end, commas), and applies it to texts you dictate into Messages and
+  other messaging apps, with or without Polish. What it measures with
+  confidence wins over the Style you chose for personal messages. Your
+  words stay yours: it never swaps a word you said for your slang. Replies
+  you ask Jott to write take the voice of your texts.
 - **Style by app.** Choose Formal, Casual or Very casual for personal messages,
   work messages, email, AI and code, and everything else. A style sets
   capitals and punctuation.

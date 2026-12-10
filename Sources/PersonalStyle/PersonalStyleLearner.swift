@@ -30,7 +30,7 @@ enum PersonalStyleLearner {
         }
         return .success(PersonalStyleProfile(
             learnedAt: now, analysedCount: messages.count, fingerprint: fingerprint,
-            description: PersonalStyleFingerprinting.describe(fingerprint),
+            description: PersonalStyleHints.summary(fingerprint),
             embedding: embedded ? embedder?.identifier : nil, examples: examples))
     }
 }
