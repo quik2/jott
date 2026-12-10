@@ -358,7 +358,16 @@ struct SetupTryIt: View {
     /// to Right Option (and back). Any other key is set in Settings.
     @ViewBuilder private var keySwitch: some View {
         let keys = services.settings.shortcut.keys
-        if let other = Self.alternateKey(for: keys) {
+        if keys == ["fn"], let action = Self.globeKeyAction {
+            // macOS's own fn action would fire on release, every dictation.
+            Button("fn also \(action). Turn that off") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .buttonStyle(JotTextButtonStyle())
+            .frame(height: 24)
+        } else if let other = Self.alternateKey(for: keys) {
             Button(other == Self.rightOption ? "No fn key? Use Right \u{2325} instead." : "Use fn instead.") {
                 _ = services.settings.setShortcut(DictationShortcut(keys: [other]))
                 focused = true
@@ -372,6 +381,18 @@ struct SetupTryIt: View {
     }
 
     private static let rightOption = "Right \u{2325}"
+
+    /// What macOS does when fn (the globe key) is pressed, when that is
+    /// something besides nothing: Keyboard settings' "Press 🌐 key to".
+    /// Only an explicit choice counts; a missing value is left alone.
+    static var globeKeyAction: String? {
+        switch UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int {
+        case 1: return "switches the input source"
+        case 2: return "opens emoji"
+        case 3: return "starts Apple Dictation"
+        default: return nil
+        }
+    }
 
     /// fn and Right Option swap with each other; nothing else is offered here.
     static func alternateKey(for keys: [String]) -> String? {
