@@ -376,6 +376,9 @@ enum PolishTests {
         TestSupport.expect(typed.text.contains("\n\n"), "a long rewrite in paragraphs")
         TestSupport.expectEqual(PolishStep.finish(input: sentence, reply: sentence, protectedTexts: [], inputProtected: []).text, sentence)
         TestSupport.expectEqual(PolishStep.paragraphed("One sentence only."), "One sentence only.")
+        let titled = (Array(repeating: sentence, count: 10) + ["We asked Dr. Lee and the U.S. Army about it."]).joined(separator: " ")
+        TestSupport.expect(!PolishStep.paragraphed(titled).contains("Dr.\n") && !PolishStep.paragraphed(titled).contains("U.S.\n"),
+                           "no break after an abbreviation")
     }
 
     /// Speech's sentence openers that only carry it along go from the

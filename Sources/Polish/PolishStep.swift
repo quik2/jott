@@ -256,9 +256,11 @@ enum PolishStep {
         if let list, pieces == nil, !PolishLists.isWritten(list, in: cleaned) {
             cleaned = PolishLists.written(cleaned) ?? PolishLists.written(fallback?.text ?? input) ?? cleaned
         }
-        // A long text the model left as one block goes in paragraphs, by code.
+        // A long text the model left as one block goes in paragraphs, by code
+        // (never splitting a replacement's text).
         if !cleaned.contains("\n"), PolishText.whitespaceTokens(input).count >= paragraphWords {
-            cleaned = paragraphed(cleaned)
+            let split = paragraphed(cleaned)
+            if ranges(of: protectedTexts, in: split).count == ranges(of: protectedTexts, in: cleaned).count { cleaned = split }
         }
         let outcome = pieces.map { Outcome.partly(polished: $0.polished, of: $0.of) } ?? .polished
         return Result(text: cleaned, outcome: outcome, protected: ranges(of: protectedTexts, in: cleaned))
@@ -356,13 +358,15 @@ enum PolishStep {
     /// sentence that turns to something else ("Also", "Now", "Another",
     /// "Finally", "Okay"…) once the paragraph has 40 words, and before any
     /// sentence that would take it past 100; a last bit under 15 words stays
-    /// with the one before. Asking the model for paragraphs (a note above
+    /// with the one before. A sentence ends after two lower-case letters or
+    /// digits and a full stop, or a question or exclamation mark, so "Dr."
+    /// and "U.S." never end one. Asking the model for paragraphs (a note above
     /// the transcript) got them, but it then rewrote more and its words
     /// moved away from the reference app's (Max +0.005 WERmac on 102 long
     /// dictations), so code places them.
     static func paragraphed(_ text: String) -> String {
         let sentences = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "(?<=[.?!])\\s+(?=[A-Z\"'])", with: "\u{0}", options: .regularExpression)
+            .replacingOccurrences(of: "(?<=[a-z0-9)\"'][a-z0-9)\"'][.?!]|[?!])\\s+(?=[A-Z\"'])", with: "\u{0}", options: .regularExpression)
             .split(separator: "\u{0}").map(String.init)
         guard sentences.count > 1 else { return text }
         func words(_ part: [String]) -> Int { part.reduce(0) { $0 + PolishText.whitespaceTokens($1).count } }
