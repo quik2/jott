@@ -18,14 +18,38 @@ struct ScreenContext: Equatable {
     /// Text of the focused window in reading order, bottom-most kept first
     /// when it does not all fit (`ScreenTextWalk`).
     var visibleText: [String] = []
+    /// The conversation with who said what, oldest first, where the app
+    /// shows it reliably (Messages, `MessagesTranscript`); empty elsewhere.
+    var conversation: [ConversationLine] = []
 
     var isEmpty: Bool {
-        (windowTitle ?? "").isEmpty && draft.isEmpty && selection.isEmpty && visibleText.isEmpty
+        (windowTitle ?? "").isEmpty && draft.isEmpty && selection.isEmpty && visibleText.isEmpty && conversation.isEmpty
     }
 
     /// For the log line (sizes only, never text).
     var characterCount: Int {
         (windowTitle?.count ?? 0) + draft.count + selection.count + visibleText.reduce(0) { $0 + $1.count }
+    }
+}
+
+/// One message of a conversation on screen and who sent it.
+struct ConversationLine: Equatable {
+    enum Speaker: Equatable {
+        /// The user.
+        case me
+        /// Someone else, by the name the app shows when it shows one.
+        case them(String?)
+    }
+
+    var speaker: Speaker
+    var text: String
+
+    /// "Me: …", "Maya: …", or "Them: …" when the app shows no name.
+    var labeled: String {
+        switch speaker {
+        case .me: return "Me: " + text
+        case .them(let name): return (name.map { $0.isEmpty ? "Them" : $0 } ?? "Them") + ": " + text
+        }
     }
 }
 
@@ -92,10 +116,94 @@ enum ScreenContextPolicy {
 protocol ScreenTreeNode {
     var role: String? { get }
     var subrole: String? { get }
+    /// The element's identifier (AXIdentifier), when the app gives one.
+    var identifier: String? { get }
     /// The element's own text, asked for only for `textRoles` (so a secure
     /// field's value is never even requested).
     func text() -> String?
     func children() -> [Self]
+    /// The element's description (AXDescription). Asked for only inside a
+    /// conversation transcript (`MessagesTranscript`).
+    func label() -> String?
+    /// Where the element sits across the screen (its left and right edge),
+    /// to tell a message on the left from one on the right.
+    func horizontalSpan() -> ClosedRange<Double>?
+}
+
+extension ScreenTreeNode {
+    var identifier: String? { nil }
+    func label() -> String? { nil }
+    func horizontalSpan() -> ClosedRange<Double>? { nil }
+}
+
+/// Messages' conversation (macOS 26): one group, `TranscriptCollectionView`,
+/// with a group per message, whose description reads "<sender>, <text>,
+/// <time>" and whose text is in a text area inside it. The user's own
+/// messages sit on the right, everyone else's on the left: the side is
+/// what tells who sent a message, the description only names the others
+/// (a group chat's people; in a one-to-one chat, the contact).
+enum MessagesTranscript {
+    static let identifier = "TranscriptCollectionView"
+    /// The newest messages kept, at most.
+    static let maxMessages = 40
+
+    /// The messages in `transcript`, oldest first, newest kept when cut
+    /// short. A message without text (a photo, a reaction) is left out; so is
+    /// everything when no side can be told, since a conversation without
+    /// speakers says no more than the window's text.
+    static func lines<Node: ScreenTreeNode>(
+        in transcript: Node,
+        maxCharacters: Int,
+        pastDeadline: () -> Bool = { false }
+    ) -> [ConversationLine] {
+        let span = transcript.horizontalSpan()
+        var lines: [ConversationLine] = []  // newest first
+        var characters = 0
+        var sided = false
+        for message in transcript.children().reversed() {
+            if lines.count >= maxMessages || characters >= maxCharacters || pastDeadline() { break }
+            guard let (text, textSpan) = messageText(in: message) else { continue }
+            let side = self.side(of: textSpan ?? message.horizontalSpan(), in: span)
+            if side != nil { sided = true }
+            let speaker: ConversationLine.Speaker = side == .right ? .me : .them(sender(in: message.label()))
+            lines.append(ConversationLine(speaker: speaker, text: text))
+            characters += text.count
+        }
+        return sided ? lines.reversed() : []
+    }
+
+    enum Side { case left, right }
+
+    /// Left or right of the transcript's middle; nil when either span is unknown.
+    static func side(of span: ClosedRange<Double>?, in transcript: ClosedRange<Double>?) -> Side? {
+        guard let span, let transcript, transcript.upperBound > transcript.lowerBound else { return nil }
+        let leftGap = span.lowerBound - transcript.lowerBound, rightGap = transcript.upperBound - span.upperBound
+        return leftGap <= rightGap ? .left : .right
+    }
+
+    /// The sender in a description "<sender>, <text>, <time>": the part
+    /// before the first comma, when there are at least three parts.
+    static func sender(in description: String?) -> String? {
+        guard let description else { return nil }
+        let parts = description.components(separatedBy: ", ")
+        guard parts.count >= 3 else { return nil }
+        let name = ScreenTextWalk.normalized(parts[0])
+        return name.isEmpty || name.count > 60 ? nil : name
+    }
+
+    /// The first text inside a message (a few levels deep at most) and where it sits.
+    private static func messageText<Node: ScreenTreeNode>(in message: Node, depth: Int = 0) -> (String, ClosedRange<Double>?)? {
+        if let role = message.role, ScreenContextPolicy.textRoles.contains(role) {
+            guard !ScreenContextPolicy.isSecure(role: role, subrole: message.subrole),
+                  let text = message.text().map(ScreenTextWalk.normalized), !text.isEmpty else { return nil }
+            return (String(text.suffix(ScreenTextWalk.Limits().maxPieceCharacters)), message.horizontalSpan())
+        }
+        guard depth < 4, !(message.role.map { ScreenContextPolicy.skippedRoles.contains($0) } ?? false) else { return nil }
+        for child in message.children() {
+            if let found = messageText(in: child, depth: depth + 1) { return found }
+        }
+        return nil
+    }
 }
 
 enum ScreenTextWalk {
@@ -121,8 +229,22 @@ enum ScreenTextWalk {
         limits: Limits = Limits(),
         pastDeadline: () -> Bool = { false }
     ) -> [String] {
+        read(root: root, draft: draft, limits: limits, pastDeadline: pastDeadline).visibleText
+    }
+
+    /// The window's text (`visibleText`) and, when the window shows a
+    /// conversation the walk can read with its speakers (Messages'
+    /// transcript, `MessagesTranscript`), that conversation. The transcript's
+    /// messages are also the window's text there, with each sender's name.
+    static func read<Node: ScreenTreeNode>(
+        root: Node,
+        draft: String = "",
+        limits: Limits = Limits(),
+        pastDeadline: () -> Bool = { false }
+    ) -> (visibleText: [String], conversation: [ConversationLine]) {
         var stack: [(node: Node, depth: Int)] = [(root, 0)]
         var collected: [String] = []  // bottom-most first
+        var conversation: [ConversationLine] = []
         var characters = 0
         var visited = 0
         let draftKey = normalized(draft)
@@ -132,6 +254,22 @@ enum ScreenTextWalk {
             let role = node.role
             if ScreenContextPolicy.isSecure(role: role, subrole: node.subrole) { continue }
             if let role, ScreenContextPolicy.skippedRoles.contains(role) { continue }
+            if conversation.isEmpty, node.identifier == MessagesTranscript.identifier {
+                let lines = MessagesTranscript.lines(in: node, maxCharacters: limits.maxCharacters - characters,
+                                                     pastDeadline: pastDeadline)
+                if !lines.isEmpty {
+                    conversation = lines
+                    var names: [String] = []
+                    for line in lines.reversed() {
+                        collected.append(line.text)
+                        characters += line.text.count
+                        if case .them(let name?) = line.speaker, !names.contains(name) { names.append(name) }
+                    }
+                    // The senders' names, once each, for Whisper's prompt and Polish's names.
+                    collected += names
+                    continue
+                }
+            }
             if let role, ScreenContextPolicy.textRoles.contains(role) {
                 guard let raw = node.text() else { continue }
                 var piece = normalized(raw)
@@ -149,7 +287,7 @@ enum ScreenTextWalk {
         while characters > limits.maxCharacters, collected.count > 1 {
             characters -= collected.removeLast().count
         }
-        return collected.reversed()
+        return (collected.reversed(), conversation)
     }
 
     /// Whitespace runs collapsed, line breaks kept as single breaks.
@@ -363,7 +501,10 @@ enum ScreenContextPrompt {
     /// Nil when there is nothing to show. `names`: the screen's terms.
     static func hint(from context: ScreenContext, names: [String] = []) -> PolishPrompt.ScreenHint? {
         let title = String(ScreenTextWalk.normalized(context.windowTitle ?? "").prefix(maxTitleCharacters))
-        let conversation = tail(context.visibleText.joined(separator: "\n"), maxConversationCharacters)
+        // Who said what, where the app shows it; otherwise the window's text.
+        let labeled = !context.conversation.isEmpty
+        let conversation = tail(labeled ? context.conversation.map(\.labeled).joined(separator: "\n")
+                                        : context.visibleText.joined(separator: "\n"), maxConversationCharacters)
         let draft = tail(ScreenTextWalk.normalized(context.draft), maxDraftCharacters)
         let selection = String(ScreenTextWalk.normalized(context.selection).prefix(maxSelectionCharacters))
         let names = Array(names.prefix(maxNames))
@@ -371,7 +512,7 @@ enum ScreenContextPrompt {
             return nil
         }
         return PolishPrompt.ScreenHint(windowTitle: title, names: names, conversation: conversation,
-                                       draft: draft, selection: selection)
+                                       draft: draft, selection: selection, labeled: labeled && !conversation.isEmpty)
     }
 
     /// The last `limit` characters, starting at a line or word boundary.

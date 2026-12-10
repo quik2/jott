@@ -45,12 +45,23 @@ struct PolishEvalMain {
         let selection: String?
     }
 
+    /// One message of a conversation: "who" is "Quinn" or "me" for the
+    /// user, "Them" for the other person, or a name.
+    struct Message: Decodable {
+        let who: String
+        let text: String
+    }
+
     struct Row: Decodable {
         let id: String?
+        /// What was said. A reply row may give it as "instruction" ("respond").
         let raw: String
         let target: String?
         let app: String?
         let screen: Screen?
+        /// A reply row: the conversation before the user's reply, as Jot reads
+        /// it in Messages (who said what, `MessagesTranscript`).
+        let history: [Message]?
         let past: [String]?
         /// The Style the user chose for this kind of app (`DictationStyle`); Formal when missing.
         let writing: String?
@@ -68,6 +79,45 @@ struct PolishEvalMain {
         let capital: Bool?
 
         var isAcceptance: Bool { must != nil || must_not != nil || must_ci != nil || never != nil || capital != nil }
+        /// Asked for a message ("respond"): a row with a conversation, or the reply set's.
+        var isRequest: Bool { request ?? (history != nil) }
+        let request: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case id, raw, instruction, target, reply, app, screen, history, past, writing, style
+            case must, must_not, must_ci, never, capital, request
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try (try? c.decodeIfPresent(String.self, forKey: .id)) ?? c.decodeIfPresent(Int.self, forKey: .id).map(String.init)
+            guard let said = try c.decodeIfPresent(String.self, forKey: .raw) ?? c.decodeIfPresent(String.self, forKey: .instruction)
+            else { throw DecodingError.keyNotFound(CodingKeys.raw, .init(codingPath: [], debugDescription: "raw")) }
+            raw = said
+            target = try c.decodeIfPresent(String.self, forKey: .target) ?? c.decodeIfPresent(String.self, forKey: .reply)
+            history = try c.decodeIfPresent([Message].self, forKey: .history)
+            app = try c.decodeIfPresent(String.self, forKey: .app) ?? (history != nil ? "com.apple.MobileSMS" : nil)
+            screen = try c.decodeIfPresent(Screen.self, forKey: .screen)
+            past = try c.decodeIfPresent([String].self, forKey: .past)
+            writing = try c.decodeIfPresent(String.self, forKey: .writing)
+            style = try c.decodeIfPresent(String.self, forKey: .style)
+            must = try c.decodeIfPresent([String].self, forKey: .must)
+            must_not = try c.decodeIfPresent([String].self, forKey: .must_not)
+            must_ci = try c.decodeIfPresent([String].self, forKey: .must_ci)
+            never = try c.decodeIfPresent([String].self, forKey: .never)
+            capital = try c.decodeIfPresent(Bool.self, forKey: .capital)
+            request = try c.decodeIfPresent(Bool.self, forKey: .request)
+        }
+
+        /// The conversation as Jot's reader gives it for Messages.
+        var conversation: [ConversationLine] {
+            (history ?? []).map { message in
+                let who = message.who.trimmingCharacters(in: .whitespaces)
+                let speaker: ConversationLine.Speaker = ["quinn", "me", "you"].contains(who.lowercased()) ? .me
+                    : .them(who.lowercased() == "them" ? nil : who)
+                return ConversationLine(speaker: speaker, text: message.text)
+            }
+        }
     }
 
     /// The acceptance check of one row: what is missing and what is there that must not be.
@@ -174,6 +224,7 @@ struct PolishEvalMain {
         let defaultStyle = profile(options["--style"], relative: false)
         let pastLibrary = PastWritingLibrary(embedder: { embedder })
         var formatting = PolishMetrics.Formatting(), texting = PolishMetrics.Texting()
+        var replyStats = PolishMetrics.Replies()
         var perProfile: [String: (rules: PolishMetrics.Summary, final: PolishMetrics.Summary)] = [:]
         var raw = PolishMetrics.Summary(), rules = PolishMetrics.Summary()
         var unchecked = PolishMetrics.Summary(), final = PolishMetrics.Summary()
@@ -205,8 +256,16 @@ struct PolishEvalMain {
             // The context, as the app builds it (picking the past texts is
             // timed: in the app the history's vectors are made while the
             // user speaks, so a dictation pays for its own text only).
-            var context = PolishPrompt.Context(appName: row.screen?.app ?? "", setting: profile.setting)
-            if !flags.contains("--no-screen"), let screen = row.screen {
+            var context = PolishPrompt.Context(appName: row.screen?.app ?? (row.history != nil ? "Messages" : ""),
+                                               setting: profile.setting)
+            if !flags.contains("--no-screen"), row.history != nil {
+                // As the app reads Messages: who said what, through the same hint.
+                let read = ScreenContext(appName: "Messages", windowTitle: row.screen?.title,
+                                         visibleText: row.conversation.map(\.text), conversation: row.conversation)
+                let names = ScreenContextTerms.terms(in: read, excluding: glossary)
+                context.screen = ScreenContextPrompt.hint(from: read, names: names)
+                if context.screen != nil { rowsWithScreen += 1 }
+            } else if !flags.contains("--no-screen"), let screen = row.screen {
                 let hint = PolishPrompt.ScreenHint(
                     windowTitle: screen.title ?? "", names: Array((screen.names ?? []).prefix(ScreenContextPrompt.maxNames)),
                     conversation: ScreenContextPrompt.tail(screen.conversation ?? "", ScreenContextPrompt.maxConversationCharacters),
@@ -243,6 +302,8 @@ struct PolishEvalMain {
             let statsBefore = stats
             var replies: [String] = []
             var failed = false
+            var composingLate = false
+            var rawReplies: [String] = []
             let pieces = (chunkWords > 0 ? PolishPrompt.chunks(input, maxWords: chunkWords) : [input]).filter { !$0.isEmpty }
             if rescoring {
                 replies = [PolishPrompt.cleanedReply(saved[id] ?? "")]
@@ -256,19 +317,27 @@ struct PolishEvalMain {
                     }
                 }
             } else if let llama {
-                let seconds = deadlineScale.map { $0 * PolishStep.deadline(words: PolishText.words(input).count,
-                                                                            large: flags.contains("--large")) }
+                let words = PolishText.words(input).count
+                let seconds = deadlineScale.map { $0 * PolishStep.deadline(words: words, large: flags.contains("--large")) }
                 let deadline = seconds.map { started + $0 }
+                // As the app: a short dictation may be a request for a message, with its own budget.
+                let composeSeconds = PolishStep.composes(in: kind) && pieces.count == 1
+                    ? deadlineScale.flatMap { scale in PolishStep.composeDeadline(words: words, large: flags.contains("--large")).map { $0 * scale } }
+                    : nil
                 for piece in pieces {
                     do {
                         let reply = try llama.reply(
                             to: template(PolishPrompt.request(piece, context: context), chatML: chatML),
-                            maxTokens: PolishPrompt.maxReplyTokens(for: piece), deadline: deadline, stats: &stats)
+                            maxTokens: PolishPrompt.maxReplyTokens(for: piece), deadline: deadline,
+                            composeDeadline: composeSeconds.map { started + $0 }, onComposing: { composingLate = true },
+                            stats: &stats)
                         guard let reply else {
                             let left = Double(deadline!.uptimeNanoseconds) / 1e6 - Double(DispatchTime.now().uptimeNanoseconds) / 1e6
                             gaveUpEarlyMs.append(max(0, left))
                             break
                         }
+                        composingLate = false
+                        rawReplies.append(reply)
                         replies.append(PolishPrompt.cleanedReply(reply))
                     } catch {
                         failed = true
@@ -278,12 +347,22 @@ struct PolishEvalMain {
                 else if replies.count < pieces.count, !failed { partly += 1; replies += pieces.dropFirst(replies.count) }
             }
             let reply = rescoring ? replies[0] : PolishPrompt.joinReplies(pieces: pieces, replies: replies)
+            let composes = PolishStep.composes(in: kind)
+            let ruledOutput = ReplacementRules.Output(text: ruled, protected: [])
             let polished = input.isEmpty || failed
                 ? PolishStep.Result(text: ruled, outcome: .skipped(failed ? .failed : .nothing), protected: [])
+                : replies.isEmpty && !rescoring
+                ? PolishStep.withoutReply(.late, ruled: ruledOutput, composing: composingLate, composes: composes)
                 : PolishStep.finish(input: input, reply: reply, protectedTexts: [], inputProtected: [],
-                                    keepsCode: profile.showsCode, dictionary: glossary, chat: PolishStep.isChat(kind))
-            // A refusal types the rules' text, whatever the model was given.
-            let typed = polished.outcome == .polished ? polished.text : ruled
+                                    keepsCode: profile.showsCode, dictionary: glossary, chat: PolishStep.isChat(kind),
+                                    composes: composes, fallback: ruledOutput)
+            // A refusal types the rules' text, whatever the model was given; a
+            // message that could not be written types nothing.
+            let typed: String
+            switch polished.outcome {
+            case .polished, .composed, .notComposed: typed = polished.text
+            default: typed = ruled
+            }
             let styled = StyleStep.apply(ReplacementRules.Output(text: typed, protected: []), kind: kind,
                                          chosen: row.writing.flatMap(DictationStyle.init(rawValue:)) ?? .formal,
                                          hint: hint, dictionary: glossary)
@@ -299,6 +378,8 @@ struct PolishEvalMain {
                                                 rowTokens, rowDrafted, rowAccepted))
             if case .fellBack(let why) = result.outcome { rejections[why.rawValue, default: 0] += 1 }
             if case .skipped(let why) = result.outcome { rejections["skipped " + why.rawValue, default: 0] += 1 }
+            replyStats.add(outcome: result.outcome, typed: result.text, target: target, isRequest: row.isRequest,
+                           milliseconds: milliseconds)
 
             _ = raw.add(raw: row.raw, hypothesis: row.raw, target: target, glossary: glossaryWords)
             _ = rules.add(raw: row.raw, hypothesis: input, target: target, glossary: glossaryWords)
@@ -325,6 +406,8 @@ struct PolishEvalMain {
                       + String(format: "  (prefill %.0f ms, generation %.0f ms, %d tokens, drafts %d of %d)",
                                rowPrefill, rowGenerate, rowTokens, rowAccepted, rowDrafted))
                 print("in:     \(input)\nreply:  \(reply)\nfinal:  \(result.text)\ntarget: \(target)")
+                let raw = rawReplies.joined(separator: " ")
+                if !rawReplies.isEmpty, raw != reply { print("raw:    \(raw.debugDescription)") }
                 if hint != nil { print("style:  \(styled.note); examples: \(context.ownWriting.joined(separator: " | "))") }
             }
             if let output {
@@ -352,6 +435,7 @@ struct PolishEvalMain {
         print(final.line("polish (typed)"))
         print(formatting.line("formatting (typed)"))
         if texting.rows > 0 { print(texting.line("personal messages (typed)")) }
+        for line in replyStats.lines() { print(line) }
         for (id, entry) in perProfile.sorted(by: { $0.key < $1.key }) {
             print("-- profile \(id) (\(entry.final.rows) rows)")
             print(entry.rules.line("   rules"))

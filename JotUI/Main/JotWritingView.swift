@@ -49,7 +49,7 @@ struct JotPolishRows: View {
     let polish: any PolishProviding
 
     var body: some View {
-        JotSettingsRow("Polish", subtitle: "Tidies your sentences with an AI model that runs on this Mac.") {
+        JotSettingsRow("Polish", subtitle: "Tidies your sentences, and writes the reply when you say \u{201C}respond\u{201D}. An AI model that runs on this Mac.") {
             modePicker
         }
         if let status = polish.status {

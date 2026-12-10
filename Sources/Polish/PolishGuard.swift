@@ -75,6 +75,73 @@ enum PolishGuard {
         return Double(own) < minOwnShare * Double(content.count)
     }
 
+    // MARK: - A message written for the user
+
+    /// Why a message the user asked for ("respond", "tell her…") is not typed.
+    enum MessageRejection: String, Equatable, CaseIterable {
+        case empty
+        /// It talks to the user or about the writing ("Here's a reply:",
+        /// "As an AI", "I'll tell her"), or repeats the request.
+        case notTheMessage = "not the message"
+        /// Several versions to choose from.
+        case options
+        /// The whole message in quotation marks.
+        case quoted
+        /// Far longer than any message asked for this way.
+        case longer
+    }
+
+    /// At most this many words: a long email is about this long.
+    static let maxMessageWords = 160
+
+    /// Assistant talk, anywhere in a message (lower-cased).
+    static let messageChatter = [
+        "\\bas an ai\\b", "\\blanguage model\\b", "\\bi'?m an ai\\b",
+        "\\bi (?:can't|cannot|can not|am unable to|'m unable to|won't be able to) (?:help|assist|write|do that)\\b",
+        "\\b(?:you could|you can|you might|you may want to) (?:say|reply|respond|write|text|send)\\b",
+        "\\b(?:option|alternative) (?:1|2|3|one|two|three)\\b",
+        "\\bhere(?:'s| is| are) (?:a |an |the |your |my |some |one |two |three )?(?:possible |quick |short |simple |casual |draft |suggested |friendly )*(?:reply|replies|response|responses|message|messages|text|draft|drafts|options?)\\b",
+        "\\b(?:your|suggested|a possible) (?:reply|response|message)(?: to (?:him|her|them))?\\s*:",
+    ]
+
+    /// How a message must not start: a label, talk to the user about it
+    /// ("Sure, here's…"), or the request written back ("Tell him I'm down").
+    static let messageOpenings = [
+        "^(?:reply|response|message|draft|text|answer|subject)\\s*:",
+        "^(?:sure|certainly|of course|okay|ok|absolutely|got it)[,!.]*\\s+(?:here(?:'s| is| are)|i'?ll|i will|i can)\\b",
+        "^(?:tell|ask|let) (?:him|her|them) (?:that |know )?",
+        "^(?:respond|reply|answer)\\b",
+    ]
+
+    /// `request`: what the user said (the model's input). `message`: the
+    /// message after the marker, cleaned. Nil when it may be typed.
+    static func checkMessage(request: String, message: String) -> MessageRejection? {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return .empty }  // an emoji alone is a message
+        let words = PolishText.words(message)
+        if words.count > maxMessageWords { return .longer }
+        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        if messageOpenings.contains(where: { lower.range(of: $0, options: .regularExpression) != nil })
+            || messageChatter.contains(where: { lower.range(of: $0, options: .regularExpression) != nil }) {
+            return .notTheMessage
+        }
+        if let first = text.first, let last = text.last, text.count > 1,
+           "\"\u{201C}\u{201D}'\u{2018}".contains(first), "\"\u{201C}\u{201D}'\u{2019}".contains(last),
+           text.dropFirst().dropLast().allSatisfy({ !"\"\u{201C}\u{201D}".contains($0) }) {
+            return .quoted
+        }
+        // Alternatives: a line that is only "or", or two or more quoted lines.
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let quotedLines = lines.filter { line in
+            let bare = line.replacingOccurrences(of: "^(?:[-*•]|\\d+[.)])\\s*", with: "", options: .regularExpression)
+            return bare.first.map { "\"\u{201C}".contains($0) } ?? false
+        }
+        if lines.contains(where: { $0.lowercased() == "or" }) || quotedLines.count >= 2 { return .options }
+        // The request written back ("Respond", "Reply to her") is not a message.
+        if PolishText.words(request) == words { return .notTheMessage }
+        return nil
+    }
+
     /// Every text occurs in `output`, exactly and without overlapping, in this order.
     static func containsInOrder(_ texts: [String], in output: String) -> Bool {
         var searchStart = output.startIndex

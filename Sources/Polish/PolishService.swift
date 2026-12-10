@@ -40,6 +40,9 @@ final class PolishEngine: @unchecked Sendable {
         /// as given.
         case partial(String, polished: Int, of: Int)
         case skipped(PolishStep.Skip)
+        /// The model had begun a message the user asked for and did not
+        /// finish it in time.
+        case unfinishedMessage(PolishStep.Skip)
     }
 
     /// Called on the main thread when a model cannot be loaded.
@@ -107,22 +110,40 @@ final class PolishEngine: @unchecked Sendable {
     /// ready" at once when the model is not loaded and primed (unless the
     /// request waits for it). Returns at the latest at `deadline`, earlier
     /// when the speed measured so far says the reply cannot make it; then a
-    /// long dictation keeps the pieces that were done (`.partial`) and
-    /// anything else is `.skipped(.late)`.
-    func reply(to input: String, _ request: Request, deadline: DispatchTime) async -> Reply {
+    /// long dictation keeps the pieces that were done (`.partial`), a
+    /// message the model had begun is `.unfinishedMessage`, and anything
+    /// else is `.skipped(.late)`.
+    /// `composeDeadline`: the budget of a message the user asked for
+    /// (`PolishStep.composeDeadline`), which holds while the reply may still
+    /// be one (`PolishLlama.reply`); nil when the dictation is too long.
+    func reply(to input: String, _ request: Request, deadline: DispatchTime,
+               composeDeadline: DispatchTime? = nil) async -> Reply {
         if !request.waitsForModel, !isReady(for: request) { return .skipped(.notReady) }
         let progress = ReplyPieces(pieces: PolishPrompt.chunks(input).filter { !$0.isEmpty })
+        // Only a dictation of one piece may be a request for a message.
+        let composeDeadline = progress.pieces.count == 1 ? composeDeadline : nil
+        if composeDeadline == nil { progress.composing = false }
         return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline) {
+            func answerLate() {
                 if progress.claim() { continuation.resume(returning: progress.reply()) }
             }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline) {
+                // A message being written (or a reply too short to tell) has longer.
+                if let composeDeadline, progress.composing != false {
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: composeDeadline) { answerLate() }
+                } else {
+                    answerLate()
+                }
+            }
             queue.async { [self] in
-                guard DispatchTime.now() < deadline, !progress.isClaimed else { return }
+                // Until the reply says what it is, a short dictation has the longer budget.
+                let lastStart = composeDeadline ?? deadline
+                guard DispatchTime.now() < lastStart, !progress.isClaimed else { return }
                 guard let llama = load(request) else {
                     if progress.claim() { continuation.resume(returning: .skipped(.failed)) }
                     return
                 }
-                guard DispatchTime.now() < deadline else { return }  // the timer answers "not ready"
+                guard DispatchTime.now() < lastStart else { return }  // the timer answers "not ready"
                 progress.started = true
                 var stats = PolishLlama.Stats()
                 do {
@@ -130,8 +151,10 @@ final class PolishEngine: @unchecked Sendable {
                         let reply = try GPUGate.shared.run("polish") {
                             try llama.reply(to: PolishPrompt.request(piece, context: request.context),
                                             maxTokens: PolishPrompt.maxReplyTokens(for: piece),
-                                            deadline: deadline, stats: &stats)
+                                            deadline: deadline, composeDeadline: composeDeadline,
+                                            onComposing: { progress.composing = true }, stats: &stats)
                         }
+                        if progress.composing == nil { progress.composing = false }
                         // Cannot be done in time: keep what is done, now.
                         guard let reply else { break }
                         progress.done(index, PolishPrompt.cleanedReply(reply))
@@ -270,6 +293,7 @@ private final class ReplyPieces: @unchecked Sendable {
     private let lock = NSLock()
     private var claimed = false
     private var startedFlag = false
+    private var composingFlag: Bool?
     private var replies: [String] = []
 
     init(pieces: [String]) {
@@ -282,6 +306,12 @@ private final class ReplyPieces: @unchecked Sendable {
         set { lock.withLock { startedFlag = newValue } }
     }
     var polished: Int { lock.withLock { replies.count } }
+    /// Whether the reply is a message the user asked for: nil until its
+    /// first tokens tell.
+    var composing: Bool? {
+        get { lock.withLock { composingFlag } }
+        set { lock.withLock { composingFlag = newValue } }
+    }
 
     func done(_ index: Int, _ reply: String) {
         lock.withLock { if index == replies.count { replies.append(reply) } }
@@ -298,8 +328,10 @@ private final class ReplyPieces: @unchecked Sendable {
     /// The answer as things stand: every piece done, some (then the rest
     /// as given), or none.
     func reply() -> PolishEngine.Reply {
-        let (done, started) = lock.withLock { (replies, startedFlag) }
-        if done.isEmpty { return .skipped(started ? .late : .notReady) }
+        let (done, started, composing) = lock.withLock { (replies, startedFlag, composingFlag) }
+        if done.isEmpty {
+            return composing == true ? .unfinishedMessage(.late) : .skipped(started ? .late : .notReady)
+        }
         let text = PolishPrompt.joinReplies(pieces: pieces, replies: done + pieces.dropFirst(done.count))
         return done.count == pieces.count ? .text(text) : .partial(text, polished: done.count, of: pieces.count)
     }
