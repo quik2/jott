@@ -276,7 +276,8 @@ final class JotAcceptanceProbe {
             return ["ok": true]
         case "addReplacement":
             let result = host.dictionary.addReplacement(heard: command["heard"] as? String ?? "",
-                                                        written: command["written"] as? String ?? "")
+                                                        written: command["written"] as? String ?? "",
+                                                        matchCase: command["matchCase"] as? Bool ?? false)
             return ["ok": true, "result": "\(result)"]
         case "setShortcut":
             let keys = command["keys"] as? [String] ?? []

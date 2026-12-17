@@ -61,8 +61,8 @@ final class MockDictionary: DictionaryStoring {
         self.replacements = replacements
     }
 
-    func addReplacement(heard: String, written: String) -> ReplacementAddResult {
-        let (list, result) = ReplacementRules.adding(heard: heard, written: written, to: replacements)
+    func addReplacement(heard: String, written: String, matchCase: Bool) -> ReplacementAddResult {
+        let (list, result) = ReplacementRules.adding(heard: heard, written: written, matchCase: matchCase, to: replacements)
         replacements = list
         return result
     }
@@ -123,6 +123,26 @@ final class MockSettings: SettingsStoring {
     }
 
     func clearPasteLastShortcut() { pasteLastShortcut = nil }
+
+    private(set) var openShortcut = DictationShortcut(keys: ["\u{2303}", "\u{2325}", "J"], isHold: false)
+    func setOpenShortcut(_ new: DictationShortcut) -> String? {
+        if new.isHold { return "Use a key with modifiers, like \u{2303}\u{2325}J." }
+        if new == shortcut || new == handsFreeShortcut { return "That\u{2019}s already a dictation shortcut. Try another." }
+        openShortcut = new
+        return nil
+    }
+    var pressEnterCommand = true
+    private(set) var voiceMacros: [JotVoiceMacro] = [JotVoiceMacro(command: "sign off", text: "Talk soon,\nAlex")]
+
+    func addVoiceMacro(command: String, text: String) -> Bool {
+        let c = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty, !text.isEmpty,
+              !voiceMacros.contains(where: { $0.command.caseInsensitiveCompare(c) == .orderedSame }) else { return false }
+        voiceMacros.append(JotVoiceMacro(command: c, text: text))
+        return true
+    }
+
+    func removeVoiceMacro(_ id: JotVoiceMacro.ID) { voiceMacros.removeAll { $0.id == id } }
 
     func setHandsFreeShortcut(_ new: DictationShortcut) -> String? {
         if new == shortcut { return "The dictation key and the hands-free shortcut must be different." }
@@ -390,6 +410,32 @@ final class MockPolish: PolishProviding {
     }
 
     var status: JotPolishStatus? { mode == .off ? nil : shown }
+
+    /// Sample answers for the preview's lines (as the model would give them).
+    nonisolated(unsafe) static var lineAnswers: [String: String] = [
+        "Minna, not Min": #"{"kind":"spell","word":"Minna","misheard":"Min"}"#,
+        "very casual with friends": #"{"kind":"style","where":"friends","style":"very casual"}"#,
+        "when I say sig type Quinn, tryjott.com": #"{"kind":"replace","say":"sig","type":"Quinn, tryjott.com"}"#,
+        "don't use exclamation marks at work": #"{"kind":"unsupported","about":"no exclamation marks at work"}"#,
+        "turn the sounds off": #"{"kind":"setting","name":"sounds","on":false}"#,
+        "jott not jot": #"{"kind":"spell","word":"Jott","misheard":"jot"}"#,
+        "formal in email": #"{"kind":"style","where":"email","style":"formal"}"#,
+        "no exclamation marks": #"{"kind":"unsupported","about":"exclamation marks"}"#,
+    ]
+
+    static let slowLine = "saturday morning plans"
+
+    var isReadyToRead: Bool { mode != .off && shown == nil }
+    func prepareToRead(brief: String) {}
+
+    func readLine(_ line: String, brief: String, started: @escaping @MainActor @Sendable () -> Void) async -> JotLineReading {
+        if mode == .off { return .polishOff }
+        if shown != nil { return .notDownloaded }
+        started()
+        // A busy GPU, for the preview's "Reading…" and timed-out rows.
+        try? await Task.sleep(for: .milliseconds(line == Self.slowLine ? 10_000 : 250))
+        return .reply(Self.lineAnswers[line] ?? #"{"kind":"search"}"#)
+    }
 
     func download() {
         task?.cancel()

@@ -109,9 +109,19 @@ make test                  # tests only
 make transcribe-test FILE=path.wav   # engine and rules on audio files
 make verify-engines        # whisper.cpp and llama.cpp share one ggml (part of make check)
 make polish-eval INPUT=file.jsonl    # the real Polish code over your own {"raw","target","app","screen","past"} lines
+make island-click          # the real island window clicked with real mouse events at rest, hovered and beside it; above the Dock (not in make check: its clicks are timing-dependent and fail at random; run it a few times)
+make island-eval           # the island's typed lines through E4B and 12B: first the app's own path (cold engine, idle, the 4 s deadline), then right changes, wrongly offered (must be 0), latency
 make site-check            # the landing site's demos through the real Polish prompt: PASS/FAIL per row
 make cases-check           # Tools/PolishEval/cases.jsonl, the synthetic suite: PASS/FAIL, per category, false compose
 JotUI/build-preview.sh --run --screen home   # the window with sample data
+JotUI/build-preview.sh --run --island open   # the island on sample data (states: IslandPreview.states)
+JotUI/build-preview.sh && open -g -W -n JotUI/build/JotPreview.app --args --island-all DIR --background
+                           # every island state off screen into DIR (--backdrop image:PATH draws
+                           # them over a screenshot, e.g. the prototype's, for side-by-side pairs;
+                           # --island-states a,b only some; --shot PATH one state; --island-frames DIR strips; --island-perf frame
+                           # times, per-keystroke typing time, and a rest check that exits 1 if
+                           # anything runs at rest; --island-hit: every point of the pill's
+                           # 120×36 target takes the click)
 make pill-snapshots        # every pill state into build/pill-snapshots/
 make pill-preview          # the real pill panel with a control window (PILL_PREVIEW_SCRIPT=dir: scripted frames)
 make acceptance            # end-to-end run of the real app (see below)
@@ -155,6 +165,14 @@ for the run.
 - `Sources/ShortcutCore/`: shortcut matching, the session state machine, tap
   detection. `Sources/GlobalShortcutBackend.swift`: the event tap.
 - `Sources/FlowPill/` and `Sources/RecordingOverlay.swift`: the floating pill.
+  With `island_enabled` (on in this branch) `RecordingOverlayManager` mirrors
+  the pill's state into the island instead: `JotUI/Island/` (views and
+  `IslandModel`, against `JotServices` only) and `Sources/Island/IslandController.swift`
+  (the window). See "The island" in `docs/DESIGN.md`. Panels and typed
+  results are one view each (`IslandPanels.swift`, `IslandResultsView.swift`)
+  so a setting looks the same wherever it is found; the open content is laid
+  out from the bar up and revealed by the glass's mask (`IslandCardLayer`).
+  Island captures go to a folder outside the repo, never into it.
 - `Sources/PipelineHistoryStore.swift`, `Sources/HistoryRetention.swift`:
   history.
 - `Sources/ScreenContext/`: "Use what's on screen". `ScreenContext.swift` is

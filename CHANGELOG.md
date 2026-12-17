@@ -2,6 +2,47 @@
 
 Notable changes to Jott. Versions follow `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### The island
+
+- The pill is now the app. Click it, press ⌃⌥J or click the menu bar icon,
+  and it grows in place into a search bar: "Search or tell Jott…". Esc or a
+  click anywhere else folds it away, and Jott never takes over the app you
+  were using.
+- Three chips above the bar: your microphone, Polish, and the app you came
+  from with how Jott writes there. Each opens a panel right above the bar:
+  pick a mic (with a live meter), switch Polish Off, On or Max, or see the
+  same sentence in Formal, Casual and Very casual and pick one. ⋯ has every
+  other setting, each opening in place.
+- Everything else is under ⋯ and in search: change your shortcuts by
+  clicking them, "press enter" to send, voice macros, hands-free and paste
+  last, and About and Quit on the last line.
+- fn while the island is open folds it and dictates into your app, as
+  always.
+- When you tell Jott something, it shows "Reading…" until it knows what you
+  meant, instead of jumping to things you said. If it can't read the line in
+  time it says so, with Try again.
+- Rebuilt copies of Jott keep their Accessibility and Microphone permission
+  (builds are signed with your developer certificate when you have one).
+- Typing finds things at once: a setting shows up already open with its
+  control, what you said shows with its app and time (Return pastes it back,
+  ⌘C copies), and a name Jott doesn't know can be added to your words.
+- Tell Jott things in plain words in the same field: "jott not jot",
+  "formal in email", "turn the sounds off". Polish reads the line on your Mac
+  and shows the change; Return makes it and the bar says what changed, with
+  Undo. If Jott can't do it yet, it says so instead of guessing.
+- The moment you press fn the pill shows bars that move with your voice;
+  while Polish works a soft sheen runs across it.
+- No check mark after every dictation. The pill only speaks up when your
+  words would be lost ("Copied ⌘V") or something failed ("Didn't catch that
+  · Retry"), and it never shows what you said on its own, in case your screen
+  is shared.
+- The resting pill shows a small dot when Jott can't work and a lock when
+  another app has locked the keyboard.
+- Clicks just next to the pill open it too, and Jott does nothing in the
+  background while you're not using it.
+
 ## 0.4.0 - 2026-12-10
 
 ### Setup

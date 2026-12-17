@@ -18,6 +18,7 @@ struct ShortcutInputState: Equatable {
     var holdIsActive = false
     var toggleIsActive = false
     var copyAgainIsActive = false
+    var openIslandIsActive = false
     /// A latch Space key-down was swallowed; its repeats and key-up are
     /// swallowed too, then this clears.
     var latchKeyIsDown = false
@@ -35,8 +36,8 @@ struct ShortcutInputState: Equatable {
         let keyReferenceHeld = pressedKeyCodes.contains { keyCode in
             let isHoldKey = configuration.hold.kind == .key && configuration.hold.keyCode == keyCode
             let isToggleKey = configuration.toggle.kind == .key && configuration.toggle.keyCode == keyCode
-            let isCopyAgainKey = configuration.copyAgain.kind == .key && configuration.copyAgain.keyCode == keyCode
-            return isHoldKey || isToggleKey || isCopyAgainKey
+            let isOneShotKey = configuration.oneShots.contains { $0.kind == .key && $0.keyCode == keyCode }
+            return isHoldKey || isToggleKey || isOneShotKey
         }
         if keyReferenceHeld {
             return true
@@ -58,7 +59,7 @@ struct ShortcutInputState: Equatable {
             return true
         }
 
-        if configuration.copyAgain.referencesPressedModifiers(
+        for binding in configuration.oneShots where binding.referencesPressedModifiers(
             pressedModifierKeyCodes: pressedModifierKeyCodes,
             currentModifiers: currentModifiers,
             permittedAdditionalExactMatchModifiers: configuration.permittedAdditionalExactMatchModifiers
@@ -237,7 +238,7 @@ enum ShortcutMatcher {
             return ShortcutMatchResult(state: nextState, emittedEvents: [], consumeDecision: .consume)
         }
 
-        let spaceIsABinding = [configuration.hold, configuration.toggle, configuration.copyAgain].contains {
+        let spaceIsABinding = ([configuration.hold, configuration.toggle] + configuration.oneShots).contains {
             $0.kind == .key && $0.keyCode == latchKeyCode
         }
         guard isDown, !isRepeat, holdSessionIsActive, state.holdIsActive, !spaceIsABinding else {
@@ -272,12 +273,14 @@ enum ShortcutMatcher {
         let previousHold = state.holdIsActive
         let previousToggle = state.toggleIsActive
         let previousCopyAgain = state.copyAgainIsActive
+        let previousOpenIsland = state.openIslandIsActive
 
         state.holdIsActive = bindingIsActive(configuration.hold, state: state, configuration: configuration)
         state.toggleIsActive = bindingIsActive(configuration.toggle, state: state, configuration: configuration)
         state.copyAgainIsActive = bindingIsActive(configuration.copyAgain, state: state, configuration: configuration)
+        state.openIslandIsActive = bindingIsActive(configuration.openIsland, state: state, configuration: configuration)
 
-        return emitChanges(
+        var events = emitChanges(
             previousHold: previousHold,
             previousToggle: previousToggle,
             previousCopyAgain: previousCopyAgain,
@@ -286,6 +289,12 @@ enum ShortcutMatcher {
             currentCopyAgain: state.copyAgainIsActive,
             configuration: configuration
         )
+        // Open Jott is a one-shot too; it goes first so a hold session it
+        // interrupts is known to be a chord before anything else is acted on.
+        if !previousOpenIsland && state.openIslandIsActive {
+            events.insert(.openIslandTriggered, at: 0)
+        }
+        return events
     }
 
     private static func emitChanges(
@@ -371,7 +380,7 @@ enum ShortcutMatcher {
         for keyCode: UInt16,
         configuration: ShortcutConfiguration
     ) -> [ShortcutBinding] {
-        [configuration.hold, configuration.toggle, configuration.copyAgain].filter { binding in
+        ([configuration.hold, configuration.toggle] + configuration.oneShots).filter { binding in
             binding.kind == .key && binding.keyCode == keyCode
         }
     }
@@ -380,7 +389,7 @@ enum ShortcutMatcher {
         for keyCode: UInt16,
         configuration: ShortcutConfiguration
     ) -> [ShortcutBinding] {
-        [configuration.hold, configuration.toggle, configuration.copyAgain].filter { binding in
+        ([configuration.hold, configuration.toggle] + configuration.oneShots).filter { binding in
             switch binding.kind {
             case .key, .modifierKey:
                 return modifierEvent(for: keyCode, affects: binding)

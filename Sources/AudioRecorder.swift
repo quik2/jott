@@ -9,6 +9,8 @@ struct AudioDevice: Identifiable {
     let id: String
     let uid: String
     let name: String
+    /// How it is connected (the island shows "Built in", "Bluetooth", "USB").
+    var transport: MicrophoneCandidate.Transport = .other
 
     fileprivate static func captureDevices() -> [AVCaptureDevice] {
         let deviceTypes: [AVCaptureDevice.DeviceType]
@@ -25,16 +27,26 @@ struct AudioDevice: Identifiable {
         ).devices
     }
 
+    /// Devices macOS makes for itself (the aggregate behind the default
+    /// input, other apps' private aggregates): never a microphone anyone
+    /// would pick.
+    private static func isHidden(_ device: AVCaptureDevice, name: String) -> Bool {
+        if name.hasPrefix("CADefaultDeviceAggregate") { return true }
+        let transport = UInt32(bitPattern: device.transportType)
+        return transport == 0x6772_7570 || transport == 0x6667_7270   // 'grup' aggregate, 'fgrp' auto-aggregate
+    }
+
     static func availableInputDevices() -> [AudioDevice] {
         var seenUIDs = Set<String>()
         return captureDevices()
             .compactMap { device in
                 let uid = device.uniqueID.trimmingCharacters(in: .whitespacesAndNewlines)
                 let name = device.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !uid.isEmpty, !name.isEmpty, seenUIDs.insert(uid).inserted else {
+                guard !uid.isEmpty, !name.isEmpty, !isHidden(device, name: name), seenUIDs.insert(uid).inserted else {
                     return nil
                 }
-                return AudioDevice(id: uid, uid: uid, name: name)
+                return AudioDevice(id: uid, uid: uid, name: name,
+                                   transport: .init(coreAudioTransportType: UInt32(bitPattern: device.transportType)))
             }
             .sorted { lhs, rhs in
                 lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending

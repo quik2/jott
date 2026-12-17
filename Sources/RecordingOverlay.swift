@@ -1,5 +1,7 @@
 import AppKit
+import Combine
 import Foundation
+import SwiftUI
 
 /// Drives the Jott pill: a floating glass pebble centred 14 pt above the Dock
 /// that is always visible once setup is complete (a 44 x 14 pebble when idle).
@@ -17,8 +19,27 @@ final class RecordingOverlayManager: @unchecked Sendable {
     /// Whether "Paste last transcript" belongs in the context menu right now.
     var canPasteLastTranscript: (() -> Bool)?
 
-    /// Main-thread only.
-    private var pill: (model: FlowPillModel, controller: FlowPillController)?
+    /// The island (UserDefaults `island_enabled`, on by default in this
+    /// build): the pill grows into Jott itself. Off: today's pill exactly.
+    let islandEnabled: Bool = {
+        UserDefaults.standard.register(defaults: ["island_enabled": true])
+        return UserDefaults.standard.bool(forKey: "island_enabled")
+    }()
+    /// The window's services, for the island's card (set by the app
+    /// delegate before the first pill is drawn).
+    var islandServices: (@MainActor () -> JotServices?)?
+    /// Fills in what the island's actions do (paste, copy, About...).
+    var configureIsland: (@MainActor (IslandModel) -> Void)?
+    /// Whether a dictation is being transcribed or delivered (AppState).
+    var isProcessing: (@MainActor () -> Bool)?
+
+    /// Main-thread only. `controller` is nil while the island draws the pill.
+    private var pill: (model: FlowPillModel, controller: FlowPillController?)?
+    private var island: (model: IslandModel, controller: IslandController)?
+    private var islandCancellables: [AnyCancellable] = []
+    /// A peek of the island's own ("Copied · ⌘V", "Didn't catch that").
+    private var islandPeek: IslandPeek?
+    private var islandPeekToken: UUID?
     private var errorToken: UUID?
     /// Guards the delayed return to rest after `showSuccess()`.
     private var successToken: UUID?
@@ -280,7 +301,7 @@ final class RecordingOverlayManager: @unchecked Sendable {
     @MainActor var acceptancePillModel: FlowPillModel? { pill?.model }
 
     @MainActor func acceptanceGeometry() -> [String: Any] {
-        pill?.controller.acceptanceGeometry ?? ["error": "no pill"]
+        pill?.controller?.acceptanceGeometry ?? ["error": "no pill"]
     }
     #endif
 
@@ -288,6 +309,7 @@ final class RecordingOverlayManager: @unchecked Sendable {
 
     @MainActor
     private func beginRecording(_ model: FlowPillModel, mode: RecordingTriggerMode, micActive: Bool) {
+        clearIslandPeek()
         errorToken = nil
         successToken = nil
         hintToken = nil
@@ -318,7 +340,7 @@ final class RecordingOverlayManager: @unchecked Sendable {
         mode == .toggle ? .toggle : .hold
     }
 
-    private func onMain(_ body: @escaping @MainActor ((model: FlowPillModel, controller: FlowPillController)) -> Void) {
+    private func onMain(_ body: @escaping @MainActor ((model: FlowPillModel, controller: FlowPillController?)) -> Void) {
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 body(self.ensurePill())
@@ -327,7 +349,7 @@ final class RecordingOverlayManager: @unchecked Sendable {
     }
 
     @MainActor
-    private func ensurePill() -> (model: FlowPillModel, controller: FlowPillController) {
+    private func ensurePill() -> (model: FlowPillModel, controller: FlowPillController?) {
         if let pill { return pill }
         FlowPillFonts.registerBundled()
         let model = FlowPillModel()
@@ -340,6 +362,12 @@ final class RecordingOverlayManager: @unchecked Sendable {
             self.actionNotice = nil
             action.onClose()
             DispatchQueue.main.async { MainActor.assumeIsolated { self.showDeferredError() } }
+        }
+        if islandEnabled, let services = islandServices?() {
+            let made = (model: model, controller: FlowPillController?.none)
+            pill = made
+            makeIsland(mirroring: model, services: services)
+            return made
         }
         let controller = FlowPillController(model: model)
         controller.menuItems = { [weak self] in
@@ -356,5 +384,140 @@ final class RecordingOverlayManager: @unchecked Sendable {
         controller.show()
         pill = (model, controller)
         return (model, controller)
+    }
+
+    // MARK: The island
+
+    /// Island only; main thread. Whether it is open, and whether one of its
+    /// fields has the cursor (then fn dictates into that field).
+    @MainActor var isIslandOpen: Bool { island?.model.isOpen ?? false }
+
+    /// Main thread (the event tap runs there): the island is open and has
+    /// the keyboard.
+    func islandHasKeyboard() -> Bool {
+        guard islandEnabled, Thread.isMainThread else { return false }
+        return MainActor.assumeIsolated { isIslandOpen }
+    }
+
+    func toggleIsland() {
+        onMain { _ in self.island?.controller.toggle() }
+    }
+
+    func openIsland(_ view: IslandView? = nil) {
+        onMain { _ in self.island?.controller.open(view) }
+    }
+
+    func closeIsland() {
+        onMain { _ in self.island?.controller.close() }
+    }
+
+    /// "Copied · ⌘V", "Didn't catch that · Retry"...: never the words. It
+    /// leaves after 10 s, on ⌘V, the next fn, an app switch or a click.
+    func showIslandPeek(_ peek: IslandPeek) {
+        onMain { _ in
+            guard self.island != nil else { return }
+            let token = UUID()
+            self.islandPeekToken = token
+            self.islandPeek = peek
+            self.mirror()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.islandPeekToken == token else { return }
+                    self.clearIslandPeek()
+                }
+            }
+        }
+    }
+
+    func dismissIslandPeek() {
+        onMain { _ in self.clearIslandPeek() }
+    }
+
+    /// ⌘V from the keyboard: a "Copied" peek has done its job.
+    func pasteKeyPressed() {
+        onMain { _ in
+            if self.islandPeek == .copied || self.islandPeek == .secureField { self.clearIslandPeek() }
+        }
+    }
+
+    func setBlocker(_ blocker: IslandBlocker?) {
+        onMain { _ in
+            guard let model = self.island?.model, model.blocker != blocker else { return }
+            model.blocker = blocker
+        }
+    }
+
+
+    @MainActor private func clearIslandPeek() {
+        islandPeekToken = nil
+        guard islandPeek != nil else { return }
+        islandPeek = nil
+        mirror()
+    }
+
+    @MainActor private func makeIsland(mirroring flow: FlowPillModel, services: JotServices) {
+        let model = IslandModel(services: services)
+        let controller = IslandController(model: model)
+        controller.onSnooze = { [weak flow] in
+            flow?.snoozed = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3600) { MainActor.assumeIsolated { flow?.snoozed = false } }
+        }
+        controller.onAppSwitch = { [weak self] in self?.clearIslandPeek() }
+        controller.onOpened = { [weak self] in self?.clearIslandPeek() }
+        controller.isProcessing = { [weak self] in self?.isProcessing?() ?? false }
+        configureIsland?(model)
+        model.actions.cancelHandsFree = { [weak flow] in flow?.onCancel() }
+        model.actions.stopHandsFree = { [weak flow] in flow?.onStop() }
+        model.actions.noticeAction = { [weak flow] in
+            if let action = flow?.notice?.action { action.handler() }
+        }
+        island = (model, controller)
+        flow.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.mirror() } }
+        }.store(in: &islandCancellables)
+        mirror()
+        controller.show()
+    }
+
+    /// The pill's state machine (FlowPillModel, which every method above
+    /// drives) shown as the island: no check mark after a dictation.
+    @MainActor private func mirror() {
+        guard let flow = pill?.model, let island else { return }
+        let model = island.model, controller = island.controller
+        let state: IslandPillState
+        if flow.isInvisible {
+            state = .hidden
+        } else if flow.showingError, flow.notice == nil {
+            state = .error
+        } else {
+            switch flow.phase {
+            case .idle, .success:
+                switch flow.engineStatus {
+                case .loading: state = .warmingUp
+                case .failed: state = .unavailable
+                case .ready: state = .rest
+                }
+            case .recording: state = .listening(handsFree: flow.triggerMode == .toggle, micReady: flow.micActive)
+            case .processing: state = .processing
+            }
+        }
+        if model.pill != state {
+            let wasProcessing = model.pill == .processing
+            model.pill = state
+            if state != .processing {
+                if wasProcessing { controller.processingEnded() }
+            }
+        }
+        if model.voiceLevel != flow.level { model.voiceLevel = flow.level }
+        let noticePeek = flow.notice.map { Self.islandPeek(for: $0) }
+        let peek = islandPeek ?? noticePeek
+        if model.peek != peek { model.peek = model.isOpen ? nil : peek }
+    }
+
+    /// The app's notice sentences, as the island says them.
+    private static func islandPeek(for notice: FlowPillNotice) -> IslandPeek {
+        if notice.title.hasPrefix("Microphone disconnected") { return .micLost }
+        if notice.title.hasPrefix("Copied.") { return .copied }
+        return .notice(notice.title, action: notice.action?.title)
     }
 }

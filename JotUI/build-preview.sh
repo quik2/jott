@@ -55,6 +55,11 @@
 #                                             learning, learned, learned-examples, failed
 #   --scroll-end                              open the page scrolled to its bottom
 #   (--screen style still works: it opens the Writing page)
+#   --screen island / --island STATE          the island (Liquid Glass card at the pill) on sample
+#                                             data; STATE is one of IslandPreview.states
+#                                             (rest, listening, recent, jott, search, sheet-polish ...)
+#   --shot PATH                               render that state off screen into PATH and quit
+#   --island-all DIR                          every island state into DIR (--backdrop image:PATH to draw over a screenshot)
 #   --bench                                   measure main-thread time for page switches,
 #                                             History scrolling and pointer moves, print
 #                                             it and quit (BENCH_ONLY=switch|scroll|pointer
@@ -73,6 +78,8 @@ SOURCES="$SOURCES $HERE/../Sources/Cleanup/StyleRules.swift $HERE/../Sources/Cle
 SOURCES="$SOURCES $HERE/../Sources/Cleanup/Replacements.swift"
 # The accent palette and the shared current accent, as the app has them.
 SOURCES="$SOURCES $HERE/../Sources/Accent/JotAccent.swift $HERE/../Sources/Accent/JotAccentStore.swift"
+# The pill's tick math, so the island's ticks move exactly as the app's.
+SOURCES="$SOURCES $HERE/../Sources/FlowPill/FlowPillCore.swift"
 
 swiftc \
   -sdk "$SDK" \

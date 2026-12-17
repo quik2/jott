@@ -126,6 +126,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let savedHoldCustomShortcutStorageKey = "saved_hold_custom_shortcut"
     private let savedToggleCustomShortcutStorageKey = "saved_toggle_custom_shortcut"
     private let savedCopyAgainCustomShortcutStorageKey = "saved_copy_again_custom_shortcut"
+    /// "Open Jott" (the island). New with the island; default ⌃⌥J.
+    private static let openIslandShortcutStorageKey = "open_island_shortcut"
     private let customVocabularyStorageKey = "custom_vocabulary"
     private let selectedMicrophoneStorageKey = "selected_microphone_id"
     private let shortcutStartDelayStorageKey = "shortcut_start_delay"
@@ -177,6 +179,20 @@ final class AppState: ObservableObject, @unchecked Sendable {
             persistShortcut(copyAgainShortcut, key: copyAgainShortcutStorageKey)
             restartHotkeyMonitoring()
         }
+    }
+
+    /// Opens and closes the island. Never equal to the other shortcuts.
+    @Published var openIslandShortcut: ShortcutBinding = AppState.loadOpenIslandShortcut() {
+        didSet {
+            persistShortcut(openIslandShortcut, key: Self.openIslandShortcutStorageKey)
+            restartHotkeyMonitoring()
+        }
+    }
+
+    private static func loadOpenIslandShortcut() -> ShortcutBinding {
+        guard let data = UserDefaults.standard.data(forKey: openIslandShortcutStorageKey),
+              let decoded = try? JSONDecoder().decode(ShortcutBinding.self, from: data) else { return .defaultOpenIsland }
+        return decoded.normalizedForStorageMigration()
     }
 
     @Published private(set) var savedHoldCustomShortcut: ShortcutBinding? {
@@ -273,6 +289,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// After ⌘Z takes back a polished paste, "Paste last dictation" types
     /// the rule-cleaned text instead (main thread only).
     private var undoRecovery = UndoRecovery()
+    /// The island had a Jott field with the cursor when this recording
+    /// started: its words go into that field, raw (no Polish, no history).
+    private var islandActivationObserver: NSObjectProtocol?
     @Published var errorMessage: String?
     @Published var statusText: String = "Ready"
     @Published var hasAccessibility = false
@@ -1162,6 +1181,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return savedToggleCustomShortcut
         case .copyAgain:
             return savedCopyAgainCustomShortcut
+        case .openIsland:
+            return nil
         }
     }
 
@@ -1178,6 +1199,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
         if role != .copyAgain, binding.conflicts(with: copyAgainShortcut) {
             return JotShortcutConflict.dictationKeyIsPasteLast
+        }
+        if role != .openIsland, binding.conflicts(with: openIslandShortcut) {
+            return JotShortcutConflict.isOpenJott
+        }
+        if role == .openIsland {
+            if binding.kind == .modifierKey { return JotShortcutConflict.openJottNeedsAKey }
+            if binding.conflicts(with: holdShortcut) || binding.conflicts(with: toggleShortcut) {
+                return JotShortcutConflict.openJottIsDictation
+            }
         }
         if role == .copyAgain {
             if binding.conflicts(with: holdShortcut) {
@@ -1204,6 +1234,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 savedCopyAgainCustomShortcut = binding
             }
             copyAgainShortcut = binding
+        case .openIsland:
+            openIslandShortcut = binding
         }
 
         return nil
@@ -1240,8 +1272,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
             self?.handleEscapeKeyPress() ?? false
         }
         hotkeyManager.onUndoKeyPressed = { [weak self] in
-            self?.undoRecovery.undoPressed(at: ProcessInfo.processInfo.systemUptime,
-                                           frontmostProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+            guard let self else { return }
+            // ⌘Z inside the island undoes the island's own edit, never "get
+            // my words back" for the app behind it.
+            guard !self.overlayManager.islandHasKeyboard() else { return }
+            self.undoRecovery.undoPressed(at: ProcessInfo.processInfo.systemUptime,
+                                          frontmostProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        }
+        hotkeyManager.onPasteKeyPressed = { [weak self] in
+            self?.overlayManager.pasteKeyPressed()
         }
         hotkeyManager.holdSessionIsActive = { [weak self] in
             self?.shortcutSessionController.acceptsLatch ?? false
@@ -1263,7 +1302,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         ShortcutConfiguration(
             hold: holdShortcut,
             toggle: toggleShortcut,
-            copyAgain: copyAgainShortcut
+            copyAgain: copyAgainShortcut,
+            openIsland: overlayManager.islandEnabled ? openIslandShortcut : .disabled
         )
     }
 
@@ -1291,6 +1331,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         /// The controller's session after this event: the one started,
         /// ended or switched.
         let session: UInt64
+        /// "Open Jott" arrived while the hold key was down (fn J): that hold
+        /// session's recording is dropped silently.
+        var droppedHoldSession: UInt64? = nil
     }
 
     /// Main thread, synchronously with the key event. Pure session state:
@@ -1299,6 +1342,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // Paste last dictation never reaches the dictation session.
         guard event != .copyAgainTriggered else {
             return ShortcutStep(modeBefore: nil, action: nil, session: shortcutSessionController.session)
+        }
+        if event == .openIslandTriggered {
+            // fn J: the fn press was not a dictation. End its session now, so
+            // fn's release finds nothing to stop.
+            var step = ShortcutStep(modeBefore: nil, action: nil, session: shortcutSessionController.session)
+            if shortcutSessionController.activeMode == .hold {
+                step.droppedHoldSession = shortcutSessionController.session
+                shortcutSessionController.reset()
+            }
+            return step
         }
         let modeBefore = shortcutSessionController.activeMode
         // A new dictation may start while earlier ones are still transcribing
@@ -1324,6 +1377,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             heldFor = holdPressedAt.map { time - $0 }
             holdPressedAt = nil
         default: break
+        }
+        if event == .openIslandTriggered {
+            if let session = step.droppedHoldSession { dropHoldRecording(session: session) }
+            overlayManager.toggleIsland()
+            return
         }
         if event == .copyAgainTriggered {
             copyLastTranscriptToPasteboard()
@@ -1387,6 +1445,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return true
         case nil:
             if isRecording { return false }
+            // Esc in the open island closes the island, never a dictation.
+            if overlayManager.islandHasKeyboard() { return false }
             guard isTranscribing else { return false }
             cancelTranscription()
             return true
@@ -1412,6 +1472,41 @@ final class AppState: ObservableObject, @unchecked Sendable {
             pressEnter: false, historyEntry: nil, targetProcess: frontmost?.processIdentifier,
             timings: nil, microphoneDisconnected: false)))
         pumpDelivery()
+    }
+
+    /// The island's Return: types `text` into the app that was in front when
+    /// it opened, through the same line as dictations (joined to the text
+    /// around the cursor, the clipboard put back), once the keys are up.
+    func pasteFromIsland(_ text: String, process: pid_t?, bundleIdentifier: String?) {
+        guard !text.isEmpty else { return }
+        nextPasteLastID &+= 1
+        deliveryQueue.expect(nextPasteLastID)
+        deliveryQueue.resolve(nextPasteLastID, .text(TextDelivery(
+            text: text, bundleIdentifier: bundleIdentifier,
+            keptWords: PasteNames.words(in: JotVocabulary.words(in: customVocabulary)),
+            pressEnter: false, historyEntry: nil, targetProcess: process,
+            timings: nil, microphoneDisconnected: false)))
+        pumpDelivery()
+    }
+
+    /// Why Jott can't work right now, for the island's resting pill:
+    /// Accessibility off, the microphone refused, or another app holding
+    /// secure keyboard entry (then the event tap never sees fn).
+    func refreshIslandBlocker() {
+        guard overlayManager.islandEnabled else { return }
+        let blocker: IslandBlocker?
+        if !AXIsProcessTrusted() {
+            blocker = .accessibility
+        } else if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) {
+            blocker = .microphone
+        } else if IsSecureEventInputEnabled() {
+            let app = NSWorkspace.shared.frontmostApplication
+            let own = app?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            blocker = .secureInput(appName: own ? nil : app?.localizedName)
+        } else {
+            blocker = nil
+        }
+        overlayManager.setBlocker(blocker)
     }
 
     func toggleRecording() {
@@ -1457,9 +1552,23 @@ final class AppState: ObservableObject, @unchecked Sendable {
         overlayManager.canPasteLastTranscript = { [weak self] in
             !(self?.lastTranscript.isEmpty ?? true)
         }
+        overlayManager.isProcessing = { [weak self] in
+            guard let self else { return false }
+            return self.isTranscribing || self.deliveryQueue.hasWaitingItems || self.deliveryQueue.delivering != nil
+        }
+        if overlayManager.islandEnabled {
+            islandActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshIslandBlocker()
+            }
+            DispatchQueue.main.async { [weak self] in self?.refreshIslandBlocker() }
+        }
         overlaySettingsCancellables = [
             $hasCompletedSetup.sink { [weak self] completed in
                 self?.overlayManager.setIdleBarEnabled(completed)
+            },
+            $hasAccessibility.removeDuplicates().dropFirst().sink { [weak self] _ in
+                DispatchQueue.main.async { self?.refreshIslandBlocker() }
             },
             $holdShortcut.combineLatest($toggleShortcut).sink { [weak self] hold, toggle in
                 self?.overlayManager.setShortcutLabels(
@@ -1655,12 +1764,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         #if JOT_ACCEPTANCE
         JotAcceptance.log("hold_tap")
         #endif
-        // Only this session's own recording (or pending start); a newer one
-        // started in the same turn is left alone.
-        guard recordingSession == session else {
-            showHoldHintIfDue()
-            return
-        }
+        dropHoldRecording(session: session)
+        showHoldHintIfDue()
+    }
+
+    /// Drops this hold session's recording (or pending start) silently:
+    /// nothing is written, nothing typed. A newer session is left alone.
+    private func dropHoldRecording(session: UInt64) {
+        guard recordingSession == session else { return }
         cancelPendingShortcutStart()
         recordingSession = nil
         if isRecording {
@@ -1683,7 +1794,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             activeRecordingTriggerMode = nil
         }
         syncPill()
-        showHoldHintIfDue()
     }
 
     private func showHoldHintIfDue() {
@@ -1748,11 +1858,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         guard prepareRecordingStart(triggerMode: triggerMode, startedAt: t0) else { return }
         guard ensureMicrophoneAccess() else { return }
+        routeDictationAroundIsland()
         os_log(.info, log: recordingLog, "mic access check passed: %.3fms", (CFAbsoluteTimeGetCurrent() - t0) * 1000)
         onRecordingWillStart?()
         applyAudioInterruptionIfNeeded()
         beginRecording(triggerMode: triggerMode)
         os_log(.info, log: recordingLog, "startRecording() finished: %.3fms", (CFAbsoluteTimeGetCurrent() - t0) * 1000)
+    }
+
+    /// fn while the island is open: the island folds and the words go to
+    /// the app behind it, as always (dictation never goes into Jott's own
+    /// field).
+    private func routeDictationAroundIsland() {
+        guard overlayManager.islandEnabled, Thread.isMainThread else { return }
+        let open = MainActor.assumeIsolated { overlayManager.isIslandOpen }
+        if open { overlayManager.closeIsland() }
     }
 
     private func prepareRecordingStart(
@@ -2740,7 +2860,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 : error.localizedDescription
             errorMessage = message
             statusText = "Error"
-            deliveryQueue.resolve(dictationID, .notice(message))
+            if overlayManager.islandEnabled {
+                // The island says it calmly, with Retry on the kept audio.
+                deliveryQueue.resolve(dictationID, .nothing)
+                overlayManager.showIslandPeek(microphoneDisconnected ? .micLost
+                                              : .notCaught(retry: historyAudioFileName != nil))
+            } else {
+                deliveryQueue.resolve(dictationID, .notice(message))
+            }
             if keepsHistory {
                 // The recording's length, so the window can offer Retry on it.
                 let length = audioFile.flatMap { WhisperAudio.durationSeconds(of: $0.fileURL) }
@@ -2796,6 +2923,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 deliveryQueue.resolve(dictationID, .notice(Self.microphoneDisconnectedNotice))
             } else {
                 deliveryQueue.resolve(dictationID, .nothing)
+                if overlayManager.islandEnabled {
+                    overlayManager.showIslandPeek(.notCaught(retry: historyAudioFileName != nil))
+                }
             }
             scheduleReadyStatusReset(after: 3, matching: [status])
             return
@@ -2934,6 +3064,23 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// The island: when nothing in the app had a text field, the ⌘V went
+    /// nowhere. The words stay on the clipboard (not restored) and the pill
+    /// says "Copied · ⌘V" (never the words).
+    private func noteIfNothingTookTheText(_ item: TextDelivery, process: pid_t?) {
+        guard overlayManager.islandEnabled, let process, !item.pressEnter else { return }
+        ScreenContextReader.shared.focusedFieldKind(pid: process, bundleIdentifier: item.bundleIdentifier) {
+            [weak self] kind in
+            guard let self, kind == .none else { return }
+            if self.clipboardPlan != nil {
+                _ = self.clipboardPlan?.addClipboardOnly(item.text)
+            } else {
+                self.writeToClipboard(item.text)
+            }
+            self.overlayManager.showIslandPeek(.copied)
+        }
+    }
+
     private func pressEnter() {
         let source = CGEventSource(stateID: .hidSystemState)
 
@@ -3019,6 +3166,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
             writeToClipboard(prepared.plain, html: prepared.html, shaped: true)
             pasteAtCursor()
+            noteIfNothingTookTheText(item, process: frontmostProcess)
             undoRecovery.pasted(ruleText: item.ruleText, at: ProcessInfo.processInfo.systemUptime,
                                 process: frontmostProcess)
             holdHintPolicy.recordTypedDictation()

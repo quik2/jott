@@ -42,6 +42,8 @@ final class GlobalShortcutBackend {
     var onEscapeKeyPressed: (() -> Bool)?
     /// ⌘Z from the keyboard (Jott's own events excluded). Observed, never consumed.
     var onUndoKeyPressed: (() -> Void)?
+    /// ⌘V from the keyboard; observed only (a "Copied · ⌘V" peek leaves).
+    var onPasteKeyPressed: (() -> Void)?
 
     func start() throws {
         stop()
@@ -178,6 +180,11 @@ final class GlobalShortcutBackend {
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
            event.charactersIgnoringModifiers?.lowercased() == "z" {
             onUndoKeyPressed?()
+        }
+        if !event.isARepeat,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "v" {
+            onPasteKeyPressed?()
         }
         let snapshotDecision = onInputEvent?(
             .modifierSnapshot(ModifierKeyEventState.pressedModifierKeyCodes(

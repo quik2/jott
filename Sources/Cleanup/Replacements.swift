@@ -33,7 +33,8 @@ enum ReplacementRules {
     /// scanned again. Punctuation after a match stays where it was.
     static func apply(_ replacements: [DictionaryReplacement], to text: String) -> Output {
         let rules = replacements
-            .map { (words: words($0.heard), written: Array($0.written)) }
+            .map { r in (words: r.matchCase == true ? exactWords(r.heard) : words(r.heard),
+                         matchCase: r.matchCase == true, written: Array(r.written)) }
             .filter { !$0.words.isEmpty && !$0.written.isEmpty }
             .sorted {
                 if $0.words.count != $1.words.count { return $0.words.count > $1.words.count }
@@ -43,7 +44,8 @@ enum ReplacementRules {
         guard !rules.isEmpty, !chars.isEmpty else { return Output(text: text, protected: []) }
 
         let tokens = tokenRanges(chars)
-        let tokenWords = tokens.map { String(chars[$0]).lowercased() }
+        let tokenExact = tokens.map { String(chars[$0]) }
+        let tokenWords = tokenExact.map { $0.lowercased() }
         var out: [Character] = []
         out.reserveCapacity(chars.count)
         var protected: [Range<Int>] = []
@@ -54,7 +56,7 @@ enum ReplacementRules {
             for rule in rules where t + rule.words.count <= tokens.count {
                 var matches = true
                 for k in 0..<rule.words.count {
-                    if tokenWords[t + k] != rule.words[k] { matches = false; break }
+                    if (rule.matchCase ? tokenExact[t + k] : tokenWords[t + k]) != rule.words[k] { matches = false; break }
                     if k > 0, !chars[tokens[t + k - 1].upperBound..<tokens[t + k].lowerBound].allSatisfy(isPhraseGap) {
                         matches = false
                         break
@@ -87,6 +89,7 @@ enum ReplacementRules {
     static func adding(
         heard: String,
         written: String,
+        matchCase: Bool = false,
         to list: [DictionaryReplacement]
     ) -> (list: [DictionaryReplacement], result: ReplacementAddResult) {
         let heard = heard.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -98,8 +101,14 @@ enum ReplacementRules {
         if let existing = list.first(where: { words($0.heard) == heardWords }) {
             return (list, .duplicate(existing.heard))
         }
-        let replacement = DictionaryReplacement(heard: heard, written: written)
+        let replacement = DictionaryReplacement(heard: heard, written: written, matchCase: matchCase ? true : nil)
         return (list + [replacement], .added(replacement))
+    }
+
+    /// `words`, keeping their capitals (a case-matching replacement).
+    static func exactWords(_ text: String) -> [String] {
+        let chars = Array(text)
+        return tokenRanges(chars).map { String(chars[$0]) }
     }
 
     /// The vocabulary string given to Whisper: the Dictionary's words only.

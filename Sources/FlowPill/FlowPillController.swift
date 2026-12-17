@@ -222,58 +222,35 @@ final class FlowPillController {
 
     /// `visibleFrame` keeps the Dock's strip reserved even while the Dock is hidden by a
     /// full-screen Space, which would leave the pill floating in the middle of the window.
-    /// When the Dock is not actually on this screen, the pill uses the screen's real bottom.
+    /// In a full-screen Space the pill uses the screen's real bottom; everywhere else it
+    /// stays above the Dock. (This used to ask whether the Dock's own window was on
+    /// screen; on macOS 26 that window never says so, the pill went behind the visible
+    /// Dock, and the Dock took every click on it.)
     static func effectiveWorkArea(for screen: NSScreen) -> CGRect {
-        var area = screen.visibleFrame
-        let reserved = area.minY - screen.frame.minY
-        guard reserved > 0, !isDockOnScreen(screen) else { return area }
-        area.origin.y = screen.frame.minY
-        area.size.height += reserved
-        return area
+        FlowPillGeometry.workArea(frame: screen.frame, visibleFrame: screen.visibleFrame,
+                                  fullScreenSpace: isFullScreenSpace(screen))
     }
 
-    /// The Dock's own windows at the Dock window level, on screen or not, and
-    /// when they were looked up. Listing every window on every display on each
-    /// 400 ms placement was most of what an idle Jott did; the Dock's few windows
-    /// are found every 10 s and in between asked about by number.
-    private static var dockWindows: (ids: [CGWindowID], foundAt: Date) = ([], .distantPast)
+    /// The last answer, for a second: the old pill places itself often.
+    private static var fullScreenCache: (screen: CGRect, at: Date, value: Bool)?
 
-    private static func dockWindowDescriptions() -> [[String: Any]]? {
-        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
-        if dockWindows.ids.isEmpty || Date().timeIntervalSince(dockWindows.foundAt) > 10 {
-            guard let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
-            let ids = all.compactMap { window -> CGWindowID? in
-                guard window[kCGWindowOwnerName as String] as? String == "Dock",
-                      window[kCGWindowLayer as String] as? Int == dockLevel else { return nil }
-                return (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
-            }
-            dockWindows = (ids, Date())
-        }
-        let ids = dockWindows.ids
-        guard !ids.isEmpty else { return [] }
-        var pointers = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-        guard let array = CFArrayCreate(nil, &pointers, pointers.count, nil),
-              let windows = CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]] else { return nil }
-        // A window went away (the Dock restarted): look them all up again next time.
-        if windows.count != ids.count { dockWindows.ids = [] }
-        return windows
-    }
-
-    /// The Dock bar is showing exactly while the Dock's own window at the Dock window level
-    /// is on screen; in a full-screen Space that window is off screen until the Dock is revealed.
-    private static func isDockOnScreen(_ screen: NSScreen) -> Bool {
-        guard let windows = dockWindowDescriptions() else { return true }
-        // Core Graphics window bounds are top-left-origin, measured from the primary display.
+    /// A full-screen Space: an app's ordinary window covers the whole screen,
+    /// menu bar included.
+    private static func isFullScreenSpace(_ screen: NSScreen) -> Bool {
+        if let c = fullScreenCache, c.screen == screen.frame, Date().timeIntervalSince(c.at) < 1 { return c.value }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        for window in windows {
-            guard window[kCGWindowIsOnscreen as String] as? Bool == true,
-                  let boundsDict = window[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else { continue }
-            let appKitBounds = CGRect(x: bounds.minX, y: primaryHeight - bounds.maxY,
-                                      width: bounds.width, height: bounds.height)
-            if appKitBounds.intersects(screen.frame) { return true }
+        var value = false
+        if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            value = list.contains { window in
+                guard window[kCGWindowLayer as String] as? Int == 0,
+                      let dict = window[kCGWindowBounds as String] as? NSDictionary,
+                      let b = CGRect(dictionaryRepresentation: dict) else { return false }
+                let appKit = CGRect(x: b.minX, y: primaryHeight - b.maxY, width: b.width, height: b.height)
+                return appKit.integral == screen.frame.integral
+            }
         }
-        return false
+        fullScreenCache = (screen.frame, Date(), value)
+        return value
     }
 
     // MARK: Hit testing

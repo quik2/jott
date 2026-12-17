@@ -130,6 +130,40 @@ final class ScreenContextReader: @unchecked Sendable {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.edgesBudget) { deliver(nil) }
     }
 
+    /// What has the cursor in `pid` (role, subrole and settable value only;
+    /// never the text). Within ~100 ms, else `.unknown`; main thread result.
+    func focusedFieldKind(pid: pid_t, bundleIdentifier: String?,
+                          completion: @escaping (ScreenContextPolicy.FieldKind) -> Void) {
+        guard ScreenContextPolicy.allows(bundleIdentifier: bundleIdentifier,
+                                         ownBundleIdentifier: Bundle.main.bundleIdentifier),
+              pid != ProcessInfo.processInfo.processIdentifier,
+              AXIsProcessTrusted()
+        else { return completion(.unknown) }
+        final class Once { var done = false }
+        let once = Once()
+        let deliver = { (kind: ScreenContextPolicy.FieldKind) in
+            DispatchQueue.main.async {
+                guard !once.done else { return }
+                once.done = true
+                completion(kind)
+            }
+        }
+        queue.async { [self] in
+            let application = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
+            var value: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &value)
+            if error == .noValue { return deliver(.none) }
+            guard error == .success, let field = element(application, kAXFocusedUIElementAttribute) else {
+                return deliver(.unknown)
+            }
+            let node = AXNode(field)
+            deliver(ScreenContextPolicy.fieldKind(role: node.role, subrole: node.subrole,
+                                                  valueSettable: settable(field, kAXValueAttribute)))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { deliver(.unknown) }
+    }
+
     // MARK: - On the queue
 
     private func cursorEdges(pid: pid_t) -> CursorEdges? {

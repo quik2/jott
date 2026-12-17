@@ -1694,6 +1694,239 @@ display is asked of the Dock's own windows by number; they are found by
 listing every window only every 10 s, because listing them all on each
 placement was most of what an idle Jott did.
 
+## The island
+
+With `island_enabled` (on in this branch) the pill is the whole app: one
+glass shape at the pill's spot that grows into a search bar with three
+chips and folds back into a capsule. Built from the approved redesign
+(prototype-v5; its numbers, springs and copy are ported one for one).
+Sources: `JotUI/Island/` (views and `IslandModel`, written only against
+`JotServices`, so the preview runs them on sample data) and
+`Sources/Island/IslandController.swift` (the window).
+
+### States
+
+| State | Shape (pt) | Holds |
+|---|---|---|
+| Rest | 52×12, outline white .28 | nothing; an amber dot or lock line on hover when something blocks Jott |
+| Hover | 68×18 after 80 ms (64×20 with "⌃⌥J" inside after 1.2 s, first three opens only) | |
+| Listening | 96×26 from the first frame of fn (the prototype's "Slack · Casual" label first was cut: nothing comes before the bars) | nine 3 pt white bars on the voice; the capsule breathes (scale 1 + level × .025) |
+| Hands-free | listening + 52 | ✕ and ■ either side |
+| Polishing | the listening shape | a soft sheen crossing it every 1.5 s |
+| Peek | fits its line, 30 tall | "Copied ⌘V", "Didn't catch that · Retry", "Mic disconnected · kept · Retry", a notice; never dictated text; leaves after 10 s |
+| Open | 480×52 bar | search glyph, the field ("Search or tell Jott…", teal caret, focused), ⋯; the chips stand 8 pt above it |
+| A chip's panel | 480 × (97 + panel) | Microphone, Polish or the app in front; the chips become the panel's tabs inside the glass |
+| Results, ⋯ | 480 × (52 + panel) | typed results, or All settings |
+
+Panels grow upward from the bar and stop at 360 pt (less on a short
+screen); past that they scroll, with a 16 pt fade at an edge that has more.
+The chips: Microphone (its short name, a teal dot while the voice is up),
+Polish (Off, On, Max, or "Max 42%" while its model downloads), and the app
+that was in front with its kind's style. Microphone lists Automatic and each
+input with how it connects (Built in, Bluetooth, USB, from CoreAudio's
+transport type) and a level meter on the chosen one only while the panel is
+open (the only time the island listens to the mic). Polish is a segmented
+Off | On | Max with one line on what it does and, while the model
+downloads, "Downloading 2.0 GB of 4.7 GB · Cancel" over a 2 pt teal line.
+The app's panel writes one neutral sentence in each style ("Yes please,
+Saturday morning works for me."), the letters a style changes tinted teal and
+a dropped mark shown as a teal underline; "Other apps" opens in place to the
+five kinds, each opening to its own sentence. A choice there sets the style
+for that app's kind (Jott keeps styles per kind of app, not per app). ⋯ is
+All settings in four groups: Shortcut (opens to "Hold to talk" and "Open
+Jott", each key cap a button that records new keys; Esc cancels, a clash is
+refused with why), Sounds, Open at login; Dictation: Say "press enter" to
+send, Voice macros (each "command → text", removable, and a line to add
+one), Hands-free (its on/off shortcut; or Space while holding fn), Paste
+last dictation; Microphone, Polish, How Jott writes; Your words, Keep
+history, Spell names from what's on screen. The last line is "Jott 2.0.1 ·
+Up to date · About · Quit" (right-clicking the capsule also has Quit). Rows
+with a switch switch; the others open in place, one at a time per list.
+Search finds every one of them by name ("enter", "macro", "hands free",
+"paste last", "quit"). Nothing reachable before the redesign is lost; the
+old main window still exists because setup and the texting-style page open
+it.
+
+### Typing
+
+Every keystroke searches (`IslandSearch`, pure and tested) into one ranked
+list: the top hit shown already open (a setting with its control in place,
+a switch as its row, a "You said" row or a change to make), up to two more
+inline, "Show N more" for the rest, and section names (Setting, You said,
+Teach) only when kinds mix. Settings match by whole word (80) or a word's
+start from three letters (60); the app in front's name finds its kind's
+style. What you said matches when every word of the line (three letters or
+more, minus a few small words) starts a word of the dictation or its app;
+newest first; matched words are set in bold. One word Jott doesn't know is
+offered to Your words ("Add “Quokkr” to your words") when it sounds like
+something you said (a mishearing) or, once the typing pauses, when the
+system dictionary doesn't know it either (a name); a common word gets
+"Nothing for “zebra”" after a 470 ms pause instead. Return runs the
+highlighted row; its check shows for 380 ms, the field clears and the bar
+says what changed with Undo for 4 s ("Email set to Formal · Undo"). A
+"You said" row pastes into the app that was in front (copies when it had no
+text field); ⌘C copies it; ⌘⌫ deletes it with Undo.
+
+### Telling Jott in plain words
+
+The field understands plain words: a line is either a search or something
+you are telling Jott ("jott not jot", "formal in email", "turn the sounds
+off"). No hand-written parser decides which. After a 450 ms pause, a line of
+two words or more goes to the local model through
+`PolishEngine.answer(brief:input:maxTokens:deadline:)`, the model's one
+entry point besides a rewrite: it runs only when the model is already loaded
+and adds one user turn after Polish's cached instructions, holding the
+island's task (`IslandInstruction.brief`, which names every change Jott can
+make) and the line; at most 80 tokens, greedy. Polish's instructions are
+never swapped out, so the next dictation pays nothing for it. Nothing is
+logged. The answer is untrusted text: `IslandInstruction.validate` (pure,
+tested) lets through only one JSON object of a kind the settings can hold (a
+spelling with its misheard form, a text shortcut, a style per kind of app, a
+switch, Polish's mode, how long history is kept), with every value in range;
+anything else is refused and the line stays a search. A change must also
+come from the line: the names and text it writes are words the user typed,
+and the setting it changes is named there in words that setting answers to
+(`IslandInstruction.SettingNames`, `IslandSwitch.answersTo`). Without that,
+E4B mapped asks no setting can hold onto the nearest one ("don't use
+exclamation marks at work" became "casual at work"). `make island-eval`
+(Tools/IslandEval, 41 made-up lines) is the regression test; it exits 1 if
+any line would wrongly change a setting. Measured Dec 10 on an M2 Max with
+the installed Jott running alongside: E4B 39 of 41 right, 0 wrongly offered,
+median 137 ms; 12B 38 of 41, 0 wrongly offered, median 595 ms. Three
+dictations polished before and after the 41 lines come out identical.
+
+What you said is the top hit only once a line turns out to be a search.
+While the model reads a line (two words or more, Polish on and downloaded;
+from the keystroke, through the 450 ms pause, until the answer), "Reading…"
+holds the top place and what was found waits below, dimmed; Return pressed
+then runs whatever the read makes the top hit. If no answer comes within
+`IslandInstruction.readDeadline` (4 s: twice the slowest read measured with
+12B running in another process at the same time, E4B then median 265 ms,
+max 894 ms; 12B max 2,087 ms), the row says "Jott couldn't read that just
+now · Try again" instead of falling back to history; a late answer for the
+same line is still taken. The engine stops generating at the same deadline.
+History leads only when the model said "search", refused the reply, or can't
+read lines (Polish off, not downloaded). While the model is still loading
+(about 15 s after launch on Max) the row says "Jott is getting ready…" and
+the read runs the moment the model is ready, never shown as a failure: the
+deadline counts from when the model starts on the line, not from when it
+was asked. When the island opens, the part every read shares (the turn's
+start with the island's task, `PolishAnswer.lead`, about 570 tokens) is
+processed ahead (`PolishEngine.prepareAnswers`), so a read processes only
+its own line: on Max the first read after opening went from 584 tokens in
+1.6 s of prefill to 14 tokens, 316 ms to the full answer; E4B 290 ms. The
+next dictation processes its own context again while the user speaks, as it
+always does. A question that waited behind a newer one is dropped before it
+runs. Every control is a real button, so a click, Return, VoiceOver and
+AXPress all run it (switches are drawn inside the row that flips them). The first live test timed out
+on an idle Mac: Jott, a background app, was napped by macOS (its threads at
+priority 4 instead of 31), so the read crawled. All model work now runs as a
+user-initiated activity (`PolishEngine.modelWork`), and the island holds one
+while it is open. `make island-eval` first reads lines the app's way: the
+engine loaded and primed as at launch with a line typed while it loads,
+left idle (`--idle`, default 20 s), the island opening (`prepareAnswers`),
+the island's deadline, and a line typed with a pause mid-way; it fails if
+any line gets no answer in time. Each read logs its stages and timings (never
+the text): `log show --last 10m --info --predicate 'process == "Jott" AND
+(category == "island" OR category == "polish")'`. The rule is
+`IslandSearch.rank`, pure and tested. A change the model read becomes the
+top hit and replaces the settings the line matched ("Spell it **Jott**, not jot · Add ↵", "Email: Casual → Formal ·
+Change ↵"); a style that is already set says so ("Email is already
+Formal."). An ask no setting can hold is a quiet line, never a row: "Jott
+can't change exclamation marks yet." When the model can't answer and
+nothing else matched, the line says why (Polish off, not downloaded, still
+loading). A spelling goes into Words (and so into Whisper's hint); its
+misheard form becomes a replacement only when rewriting it can't hit an
+everyday word (with a capital it matches that exact form only, several words
+or five letters or more match in any case).
+
+### Keys and focus
+
+The panel is non-activating and can become key only while open; Jott never
+activates, so the app behind keeps the menu bar and gets keyboard focus back
+on fold. Keys go through the panel's `sendEvent` to `IslandModel.handle`
+before the field. The field has the cursor when the island opens, for
+typing; fn always folds the island and dictates into the app you came from,
+never into Jott's field (dictation is the product; the field is for
+typing). ↑↓ move the
+highlight (it springs between rows, and follows the pointer); ↑ from the
+first row with an empty field moves onto the chips, ←→ between them, Return
+opens one; ←→ with an empty field steps Polish's control. Esc folds one level
+at a time: chip focus, the row opened in place, the extra results, the text,
+the panel, the island. A click outside closes it. ⌘Z undoes the last change
+or delete while the toast shows.
+
+The open shortcut is a fourth shortcut role (`openIsland`, stored under
+`open_island_shortcut`). Its default is ⌃⌥J, not fn J: fn down blooms the
+listening capsule with no delay and the start sound plays as audio begins,
+both before a J can arrive.
+
+### Window
+
+One borderless non-activating panel, one level below the Dock in every state
+(an auto-hidden Dock slides over it), on all Spaces, `sharingType = .none`
+(never in screen shares or screenshots; the debug default
+`defaults write <bundle id> island_capturable -bool YES`, read at
+launch, makes it capturable for live testing and demo videos).
+The window is the click target (the window server gives a click to the
+window under it): closed, it is the shape plus room for its spring and
+always a 120×36 invisible target around the capsule (`IslandGeometry`,
+tested; `--island-hit` checks every point of it). Open, the window is as tall
+as the island can ever be from the moment it opens, so typing and panels
+never resize it (a resize re-lays out the whole island); a click in the
+empty room above a short island closes it like any click outside. The window
+frame is never animated. Placement is the six `pill_position` spots on the
+focused window's screen (top spots grow down), from notifications only: no
+timers or polling at rest. The capsule always sits above a visible Dock and
+gives up the Dock's strip only in a full-screen Space
+(`FlowPillGeometry.workArea`, tested). It used to ask whether the Dock's own
+window was on screen; on macOS 26 that window never says so, the capsule
+went behind the visible Dock, and the Dock (a level up) took every click
+while hover still worked. `make island-click` (part of `make check`) builds
+the real controller and panel, clicks the closed capsule at rest, hovered
+and beside it with mouse events delivered through AppKit's event queue as a
+background app, and checks this Mac's work area is above the Dock.
+
+### Motion
+
+One glass shape whose bottom edge never moves, `r = min(26, h/2, w/2)`.
+Springs (response/damping, SwiftUI's and Core Animation's from the same
+numbers): width 0.36/0.88 (open), height 0.34/0.88 (panels, rows opening in
+place), close 0.28/0.90, highlight 0.26/0.86, segmented thumb 0.30/0.82.
+Content arrives once the shape is 55% of its way (95 ms): fade and 0.98→1 on
+`cubic-bezier(.2,.75,.25,1)` over 200 ms; it leaves in 80 ms
+(`cubic-bezier(.4,0,1,1)`) before the shape folds. Chips rise as a group,
+20 ms apart, 4 pt. Switching panels: the old one leaves in 80 ms, the new one
+enters at 55%. Reduce Motion: short fades, no breathing. Reduce
+Transparency: solid graphite.
+
+The open content lives in its own hosting view (`IslandCardLayer`) under a
+Core Animation mask that runs the glass's spring, and fades in the render
+server; it takes a new height at once and the mask reveals it, so it is not
+laid out on every frame of a spring. The glass's lights and outline render in
+one GPU pass (`drawingGroup`): drawn by Core Graphics they were most of each
+frame. Measured with `--island-perf` (open, a panel, fold six times, then
+typing; M2 Max, 120 Hz, under load): main thread median 1.2 ms per frame,
+p99 7.9 ms, a few 10–40 ms frames at the start of the first opens; 8 ms per
+keystroke; 1 main-thread wakeup in 3 s at rest. Only listening (the bars),
+polishing (the sheen) and the open Microphone panel (its meter) run a clock.
+
+### Appearance
+
+Always dark. The glass is Liquid Glass (`glassEffect(.regular)`) over a
+tint that goes from near-black at .9 at rest to graphite at .48 open
+(`IslandPalette.fill`; the chips: graphite .6). The prototype's .4 over clear
+glass left the quiet text at 2.2:1 over a white document; measured on the
+preview's captures the placeholder (white .55, the weakest text) is now
+5.7:1 over the dark window, 5.3:1 over a photo and 4.6:1 over white, chip
+labels 10:1 over white. The outline is a 1 pt white line (.28 at rest, .34 hovered, .10
+open), a soft light along the top, a 1.5 pt rim light that follows the
+pointer, and teal only where something is live or on (the caret, the mic
+dot, meters, the download line, switches, the voice rim when you dictate
+with the island open). Text is white .92, secondary white .55; type is the
+system font (input 15, rows 13, captions 11). Tokens:
+`JotUI/Island/IslandTokens.swift`.
+
 ## The main window
 
 The main window and the setup flow are SwiftUI in `JotUI/`, written only
@@ -1930,12 +2163,16 @@ that was still on its way) before the recorder opens it.
 ## Signing, and why permissions survive rebuilds
 
 macOS records a Microphone or Accessibility grant against the app's code
-signature, not its path. The Makefile signs ad hoc by default
-(`CODESIGN_IDENTITY ?= -`). An ad-hoc signature is a hash of the binary, so
+signature, not its path. An ad-hoc signature is a hash of the binary, so
 every rebuild looks like a new app: the grant in System Settings may still
 show as on but no longer applies, so the dictation key does nothing and text
-cannot be pasted. Switch Jott off and on again under Privacy & Security, or
-build with a stable identity:
+cannot be pasted. So the Makefile signs with the Mac's first Apple
+Development identity when there is one (the lookup `security find-identity`
+makes), and ad hoc only when there is none, with a warning. `make
+verify-signature` (part of `make check` and of every build) fails when the
+app came out ad hoc although an identity was available: that happened once
+(Dec 10), and the new build lost Accessibility. Another identity can be
+passed:
 
 ```bash
 make CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"

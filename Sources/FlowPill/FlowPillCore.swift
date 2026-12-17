@@ -75,6 +75,17 @@ enum FlowPillPosition: String, CaseIterable, Sendable {
 /// work area, so the pill's outer edge is `pillInset` from the Dock, the menu
 /// bar or the side of the screen, and cards grow toward the middle.
 enum FlowPillGeometry {
+    /// Where the pill (and the island) may sit: above the Dock, except in a
+    /// full-screen Space, where the Dock's reserved strip is empty.
+    static func workArea(frame: CGRect, visibleFrame: CGRect, fullScreenSpace: Bool) -> CGRect {
+        var area = visibleFrame
+        let reserved = area.minY - frame.minY
+        guard reserved > 0, fullScreenSpace else { return area }
+        area.origin.y = frame.minY
+        area.size.height += reserved
+        return area
+    }
+
     /// Transparent host window: 512 x 614.
     static let windowSize = CGSize(width: 512, height: 614)
     /// The pill's outer edge from the work area's edge (bottom, top or side).

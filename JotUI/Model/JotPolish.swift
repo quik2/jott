@@ -94,4 +94,26 @@ protocol PolishProviding: AnyObject, Observable {
     func cancelDownload()
     /// Tries again after `.notEnoughSpace`, `.failed` or `.couldNotStart`.
     func retry()
+    /// Reads one line typed to Jott in the island with the local model
+    /// (`brief` is the task, given with the line in one turn), on this Mac.
+    /// Never loads the model for it: says why there is no answer instead.
+    /// `started` runs on the main thread when the model actually begins on
+    /// it (after any wait for it to load); the deadline counts from there.
+    func readLine(_ line: String, brief: String, started: @escaping @MainActor @Sendable () -> Void) async -> JotLineReading
+    /// The model is loaded and ready to read a line now.
+    var isReadyToRead: Bool { get }
+    /// The island opened: process the part of every read that never changes
+    /// (its task), so a read only adds its line.
+    func prepareToRead(brief: String)
+}
+
+/// The model's raw answer to a typed line, or why there is none. The raw
+/// text is untrusted; the island validates it (`IslandInstruction.validate`).
+enum JotLineReading: Equatable {
+    case reply(String)
+    case polishOff
+    case notDownloaded
+    /// Downloaded but not loaded yet (just switched on, or freed for memory).
+    case notReady
+    case failed
 }

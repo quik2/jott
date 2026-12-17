@@ -42,6 +42,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: JotMainWindowController?
     private var setupWindow: JotSetupWindowController?
     private var cancellables: [AnyCancellable] = []
+    /// With the island on: the menu bar icon is a door to it (a click
+    /// opens or closes the island), not a menu of its own.
+    private var islandStatusItem: NSStatusItem?
+
+    override init() {
+        super.init()
+        // The island's card shows the same live state as the window. Set
+        // before the first pill is drawn (the pill is made lazily).
+        let overlay = appState.overlayManager
+        overlay.islandServices = { [weak self] in self?.services }
+        overlay.configureIsland = { [weak self] model in self?.configureIsland(model) }
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // The one font registration: Figtree for the Jott window, the setup
@@ -113,6 +125,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         PersonalStyleController.shared.showStylePage = { [weak self] in self?.showTextingStyle() }
+        if appState.overlayManager.islandEnabled {
+            installIslandStatusItem()
+        }
 
         if !appState.hasCompletedSetup {
             showSetupWindow()
@@ -138,6 +153,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
         guard appState.hasCompletedSetup else { return true }
+        // Opening Jott again while it runs opens the island.
+        if appState.overlayManager.islandEnabled {
+            if mainWindow?.window?.isVisible != true { appState.overlayManager.openIsland() }
+            return true
+        }
         if !flag {
             showMainWindow(section: .home)
         }
@@ -198,6 +218,65 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             showMainWindow(section: .writing)
         }
     }
+
+    // MARK: - The island
+
+    /// What the island's buttons and keys do in the app.
+    private func configureIsland(_ model: IslandModel) {
+        let appState = appState
+        model.actions.paste = { [weak appState] text in
+            guard let appState else { return }
+            let bundleID = model.pasteTarget?.bundleID
+            appState.overlayManager.closeIsland()
+            let process = bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }?
+                .processIdentifier
+            appState.pasteFromIsland(text, process: process, bundleIdentifier: bundleID)
+        }
+        model.actions.copy = { text in
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        }
+        model.actions.openAbout = {
+            appState.overlayManager.closeIsland()
+            NSApp.orderFrontStandardAboutPanel(nil)
+            NSApp.activate()
+        }
+        model.actions.quit = { NSApp.terminate(nil) }
+        model.actions.openAccessibilitySettings = { [weak self] in self?.permissions.openAccessibilitySettings() }
+        model.actions.openMicrophoneSettings = { [weak self] in self?.permissions.openMicrophoneSettings() }
+        model.actions.retryLast = { [weak self] in
+            guard let history = self?.history,
+                  let failed = history.entries.first(where: { $0.status != .normal && $0.canRetry }) else { return }
+            Task { _ = await history.retry(failed.id) }
+        }
+        model.actions.openShortcutLabel = { [weak self] in
+            self?.settings.openShortcut.keys.joined() ?? "\u{2303}\u{2325}J"
+        }
+    }
+
+    /// The menu bar icon, with the island on: a click opens or closes the
+    /// island (the old dropdown is not shown); it shows while listening as
+    /// before. `show_menu_bar_icon` still hides it.
+    private func installIslandStatusItem() {
+        guard UserDefaults.standard.object(forKey: "show_menu_bar_icon") as? Bool ?? true else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = MenuBarIcon.idle
+        item.button?.setAccessibilityLabel(AppName.displayName)
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked)
+        islandStatusItem = item
+        cancellables.append(appState.$isRecording.removeDuplicates().sink { [weak item] recording in
+            DispatchQueue.main.async {
+                item?.button?.image = recording ? MenuBarIcon.recording : MenuBarIcon.idle
+            }
+        })
+    }
+
+    @objc private func statusItemClicked() {
+        appState.overlayManager.toggleIsland()
+    }
+
 
     // MARK: - Setup
 

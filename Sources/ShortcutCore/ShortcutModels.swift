@@ -56,12 +56,14 @@ enum ShortcutRole {
     case hold
     case toggle
     case copyAgain
+    case openIsland
 
     var title: String {
         switch self {
         case .hold: return "Dictation key"
         case .toggle: return "Hands-free shortcut"
         case .copyAgain: return "Paste last dictation"
+        case .openIsland: return "Open Jott"
         }
     }
 }
@@ -72,6 +74,8 @@ enum ShortcutEvent: Equatable {
     case toggleActivated
     case toggleDeactivated
     case copyAgainTriggered
+    /// The "Open Jott" shortcut: opens or closes the island. One-shot.
+    case openIslandTriggered
     /// Space pressed while the hold key is down during a hold dictation:
     /// keep listening hands-free (fn + Space).
     case latchActivated
@@ -81,19 +85,25 @@ struct ShortcutConfiguration: Equatable {
     let hold: ShortcutBinding
     let toggle: ShortcutBinding
     let copyAgain: ShortcutBinding
+    let openIsland: ShortcutBinding
     let permittedAdditionalExactMatchModifiers: ShortcutModifiers
 
     init(
         hold: ShortcutBinding,
         toggle: ShortcutBinding,
         copyAgain: ShortcutBinding = .disabled,
+        openIsland: ShortcutBinding = .disabled,
         permittedAdditionalExactMatchModifiers: ShortcutModifiers = []
     ) {
         self.hold = hold
         self.toggle = toggle
         self.copyAgain = copyAgain
+        self.openIsland = openIsland
         self.permittedAdditionalExactMatchModifiers = permittedAdditionalExactMatchModifiers
     }
+
+    /// The one-shot bindings (fire on the leading edge only).
+    var oneShots: [ShortcutBinding] { [copyAgain, openIsland] }
 
     static let disabled = ShortcutConfiguration(hold: .disabled, toggle: .disabled, copyAgain: .disabled)
 }
@@ -346,6 +356,10 @@ struct ShortcutBinding: Codable, Hashable, Identifiable, Equatable {
     )
     static let defaultHold = ShortcutPreset.fnKey.binding
     static let defaultToggle = ShortcutPreset.fnKey.binding.withAddedModifiers(.command)
+    /// "Open Jott": ⌃⌥J. fn J is not the default: fn down shows the
+    /// listening pill (and its sound) before the J can arrive.
+    static let defaultOpenIsland = ShortcutBinding(keyCode: 38, keyDisplay: "J", modifiers: [.control, .option],
+                                                   kind: .key, preset: nil)
 
     static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62, 63]
 

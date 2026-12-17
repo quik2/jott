@@ -143,9 +143,20 @@ enum JotPillPosition: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// A voice macro: when a whole dictation is `command`, Jott types `text`.
+struct JotVoiceMacro: Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var command: String
+    var text: String
+}
+
 struct MicrophoneDevice: Identifiable, Hashable, Sendable {
+    /// How the microphone is connected.
+    enum Link: Hashable, Sendable { case builtIn, bluetooth, usb, other }
+
     let id: String
     let name: String
+    var link: Link = .other
 }
 
 enum PermissionState: Equatable, Sendable {
@@ -187,6 +198,9 @@ struct DictionaryReplacement: Identifiable, Hashable, Codable, Sendable {
     var heard: String
     /// Put in exactly as typed. 1 to 2,000 characters.
     var written: String
+    /// Fire only on `heard` with exactly these capitals ("Min" the name,
+    /// never "min" the minute). nil (older entries) and false ignore case.
+    var matchCase: Bool? = nil
 }
 
 enum ReplacementAddResult: Equatable, Sendable {

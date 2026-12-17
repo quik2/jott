@@ -45,6 +45,12 @@ struct PreviewOptions {
     var micTest = false
     var expandScreen = false
     var fromDiskImage = false
+    var island = "recent"
+    var islandAll: String?
+    var shot: String?
+    var islandPerf = false
+    var islandHit = false
+    var islandFrames: String?
 
     static func parse() -> PreviewOptions {
         var o = PreviewOptions()
@@ -96,6 +102,13 @@ struct PreviewOptions {
             case "--mic-test": o.micTest = true
             case "--expand-screen": o.expandScreen = true
             case "--from-dmg": o.fromDiskImage = true
+            case "--island": o.island = it.next() ?? o.island; o.screen = "island"
+            case "--island-all": o.islandAll = it.next(); o.screen = "island"
+            case "--shot": o.shot = it.next()
+            case "--island-states": IslandPreview.only = (it.next() ?? "").split(separator: ",").map(String.init)
+            case "--island-perf": o.islandPerf = true; o.screen = "island"
+            case "--island-hit": o.islandHit = true; o.screen = "island"
+            case "--island-frames": o.islandFrames = it.next(); o.screen = "island"
             default: break
             }
         }
@@ -144,6 +157,24 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
             services.settings.setStyle(.casual, for: .work)
         }
 
+        if options.screen == "island" {
+            IslandPreview.freshServices = { [unowned self] in
+                self.makeServices()
+                return self.services
+            }
+            if options.islandHit {
+                IslandPreview.runHitTest(services: services)
+                return
+            }
+            if options.islandPerf || options.islandFrames != nil {
+                IslandPreview.runPerf(services: services, frames: options.islandFrames)
+                return
+            }
+            IslandPreview.run(services: services, state: options.island,
+                              backdrop: options.backdrop, shot: options.shot, all: options.islandAll,
+                              background: options.background)
+            return
+        }
         if options.screen == "access-helper" {
             // The Full Disk Access drag panel alone, for captures.
             JotAccessHelperPanel.shared.show { NSApp.terminate(nil) }
@@ -393,8 +424,10 @@ extension MockActivity {
 enum PreviewBackdrop {
     nonisolated(unsafe) static var current: String?
 
-    @MainActor static var view: AnyView? {
-        switch current {
+    @MainActor static var view: AnyView? { viewFor(current) }
+
+    @MainActor static func viewFor(_ kind: String?) -> AnyView? {
+        switch kind {
         case "photo":
             return AnyView(LinearGradient(colors: [Color(red: 0.98, green: 0.78, blue: 0.45), Color(red: 0.93, green: 0.42, blue: 0.38),
                                                    Color(red: 0.36, green: 0.55, blue: 0.86), Color(red: 0.2, green: 0.78, blue: 0.62)],

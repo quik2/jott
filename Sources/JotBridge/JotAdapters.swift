@@ -118,8 +118,9 @@ final class JotDictionaryAdapter: DictionaryStoring {
         ]
     }
 
-    func addReplacement(heard: String, written: String) -> ReplacementAddResult {
-        let (list, result) = ReplacementRules.adding(heard: heard, written: written, to: appState.replacements)
+    func addReplacement(heard: String, written: String, matchCase: Bool) -> ReplacementAddResult {
+        let (list, result) = ReplacementRules.adding(heard: heard, written: written, matchCase: matchCase,
+                                                     to: appState.replacements)
         if case .added = result { appState.replacements = list }
         return result
     }
@@ -146,6 +147,9 @@ final class JotSettingsAdapter: SettingsStoring {
     private(set) var shortcut: DictationShortcut = .fn
     private(set) var pasteLastShortcut: DictationShortcut?
     private(set) var handsFreeShortcut: DictationShortcut?
+    private(set) var openShortcut = DictationShortcut(keys: ["\u{2303}", "\u{2325}", "J"], isHold: false)
+    private var storedPressEnter = true
+    private(set) var voiceMacros: [JotVoiceMacro] = []
     private(set) var microphones: [MicrophoneDevice] = []
     private(set) var systemDefaultMicrophoneName: String?
     private var storedMicrophoneID: String?
@@ -187,13 +191,30 @@ final class JotSettingsAdapter: SettingsStoring {
                 let value = JotShortcutConflict.pasteLastKeys(binding)
                 onMain { self?.pasteLastShortcut = value }
             },
+            appState.$openIslandShortcut.sink { [weak self] binding in
+                guard let value = JotShortcutConflict.pasteLastKeys(binding) else { return }
+                onMain { self?.openShortcut = value }
+            },
+            appState.$isPressEnterVoiceCommandEnabled.sink { [weak self] on in onMain { self?.storedPressEnter = on } },
+            appState.$voiceMacros.sink { [weak self] list in
+                let mapped = list.map { JotVoiceMacro(id: $0.id, command: $0.command, text: $0.payload) }
+                onMain { self?.voiceMacros = mapped }
+            },
             appState.$toggleShortcut.sink { [weak self] binding in
                 // The same mapping: keycaps, or nil when it is off.
                 let value = JotShortcutConflict.pasteLastKeys(binding)
                 onMain { self?.handsFreeShortcut = value }
             },
             appState.$availableMicrophones.sink { [weak self] devices in
-                let mapped = devices.map { MicrophoneDevice(id: $0.uid, name: $0.name) }
+                let mapped = devices.map { d in
+                    let link: MicrophoneDevice.Link = switch d.transport {
+                    case .builtIn: .builtIn
+                    case .bluetooth, .bluetoothLE: .bluetooth
+                    case .usb: .usb
+                    case .other: .other
+                    }
+                    return MicrophoneDevice(id: d.uid, name: d.name, link: link)
+                }
                 // Refreshed on connect, disconnect and default input changes (AppState).
                 let defaultName = AudioDevice.resolvedCaptureDevice(selectedUID: nil)?.localizedName
                 onMain {
@@ -277,6 +298,36 @@ final class JotSettingsAdapter: SettingsStoring {
         appState.setShortcut(.disabled, for: .toggle)
     }
 
+    /// "Open Jott" (the island): a key with modifiers, never one of the
+    /// dictation shortcuts or "Paste last" (AppState checks).
+    func setOpenShortcut(_ new: DictationShortcut) -> String? {
+        let appState = appState
+        guard !new.isHold else { return JotShortcutConflict.openJottNeedsAKey }
+        let result = JotShortcutConversion.binding(from: new) { character in
+            appState.keyCodeForCharacter(character).map { UInt16($0) }
+        }
+        switch result {
+        case .failure(let error): return error.text
+        case .success(let binding): return appState.setShortcut(binding, for: .openIsland)
+        }
+    }
+
+    /// Saying "press enter" presses Return after the text.
+    var pressEnterCommand: Bool {
+        get { storedPressEnter }
+        set { appState.isPressEnterVoiceCommandEnabled = newValue }
+    }
+
+    func addVoiceMacro(command: String, text: String) -> Bool {
+        let c = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty, !text.isEmpty,
+              !appState.voiceMacros.contains(where: { $0.command.caseInsensitiveCompare(c) == .orderedSame }) else { return false }
+        appState.voiceMacros.append(VoiceMacro(command: c, payload: text))
+        return true
+    }
+
+    func removeVoiceMacro(_ id: JotVoiceMacro.ID) { appState.voiceMacros.removeAll { $0.id == id } }
+
     func beginShortcutCapture() { appState.suspendHotkeyMonitoringForShortcutCapture() }
     func endShortcutCapture() { appState.resumeHotkeyMonitoringAfterShortcutCapture() }
 
@@ -340,9 +391,9 @@ final class JotSettingsAdapter: SettingsStoring {
     }
 }
 
-private extension UserDefaults {
+extension UserDefaults {
     /// Key-value observable `pill_position` (`FlowPillPosition.defaultsKey`;
-    /// the property name must match the key).
+    /// the property name must match the key). Settings and the island read it.
     @objc dynamic var pill_position: String? { string(forKey: FlowPillPosition.defaultsKey) }
 }
 
@@ -831,4 +882,25 @@ final class JotPolishAdapter: PolishProviding {
     func download() { controller.download() }
     func cancelDownload() { controller.cancelDownload() }
     func retry() { controller.retry() }
+
+    var isReadyToRead: Bool { controller.mode != .off && PolishEngine.shared.isLoaded }
+
+    func prepareToRead(brief: String) {
+        guard controller.mode != .off else { return }
+        PolishEngine.shared.prepareAnswers(brief: brief)
+    }
+
+    /// The island's typed line, through the model's one other entry point
+    /// (`PolishEngine.answer`). Never loads the model for it.
+    func readLine(_ line: String, brief: String, started: @escaping @MainActor @Sendable () -> Void) async -> JotLineReading {
+        guard controller.mode != .off else { return .polishOff }
+        guard let model = controller.model, controller.isInstalled(model) else { return .notDownloaded }
+        let onStart: @Sendable () -> Void = { DispatchQueue.main.async { MainActor.assumeIsolated { started() } } }
+        switch await PolishEngine.shared.answer(brief: brief, input: line, maxTokens: PolishAnswer.maxTokens,
+                                                budget: IslandInstruction.readDeadline, onStart: onStart) {
+        case .success(let text): return .reply(text)
+        case .failure(.notLoaded): return .notReady
+        case .failure(.superseded), .failure(.late), .failure(.failed): return .failed
+        }
+    }
 }

@@ -34,7 +34,8 @@ protocol DictionaryStoring: AnyObject, Observable {
 
     /// "When Jott hears X, write Y", in the order added (oldest first).
     var replacements: [DictionaryReplacement] { get }
-    func addReplacement(heard: String, written: String) -> ReplacementAddResult
+    /// `matchCase`: fire only on `heard` with exactly its capitals.
+    func addReplacement(heard: String, written: String, matchCase: Bool) -> ReplacementAddResult
     func removeReplacement(_ id: DictionaryReplacement.ID)
 }
 
@@ -61,6 +62,18 @@ protocol SettingsStoring: AnyObject, Observable {
     var handsFreeShortcut: DictationShortcut? { get }
     func setHandsFreeShortcut(_ shortcut: DictationShortcut) -> String?
     func clearHandsFreeShortcut()
+
+    /// Opens the island (default ⌃⌥J; fn J flashes the listening state
+    /// before J arrives, so it is offered but not the default).
+    var openShortcut: DictationShortcut { get }
+    func setOpenShortcut(_ shortcut: DictationShortcut) -> String?
+    /// Saying "press enter" at the end of a dictation presses Return (default on).
+    var pressEnterCommand: Bool { get set }
+    /// Voice macros: say the command alone, get the text.
+    var voiceMacros: [JotVoiceMacro] { get }
+    /// False when the command is empty or already a macro.
+    func addVoiceMacro(command: String, text: String) -> Bool
+    func removeVoiceMacro(_ id: JotVoiceMacro.ID)
 
     var microphones: [MicrophoneDevice] { get }
     /// nil means Automatic (the system default input, or the built-in

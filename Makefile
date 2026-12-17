@@ -11,8 +11,13 @@ APP_NAME ?= Jott
 BUNDLE_ID ?= app.jot.Jot
 BUILD_DIR = build
 APP_BUNDLE = $(BUILD_DIR)/$(APP_NAME).app
-# Ad-hoc by default; Tools/package.sh passes the Developer ID identity.
-CODESIGN_IDENTITY ?= -
+# Signed with this Mac's first Apple Development identity when it has one:
+# then the designated requirement is the bundle ID and the certificate, the
+# same on every build, so Accessibility and Microphone grants survive
+# rebuilds. Ad hoc (a hash of this very binary, new every build) only when
+# there is no such identity. Tools/package.sh passes the Developer ID one.
+DEV_IDENTITY := $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/{print $$2; exit}')
+CODESIGN_IDENTITY ?= $(if $(DEV_IDENTITY),$(DEV_IDENTITY),-)
 CONTENTS = $(APP_BUNDLE)/Contents
 MACOS_DIR = $(CONTENTS)/MacOS
 empty :=
@@ -22,7 +27,7 @@ APP_EXECUTABLE_TARGET := $(subst $(space),\ ,$(APP_EXECUTABLE))
 
 # The main window and first-run setup (JotUI/) are compiled in, except its
 # standalone preview entry point and mock data (JotUI/Preview, JotUI/Mock).
-JOTUI_DIRS = JotUI/Theme JotUI/Components JotUI/Model JotUI/Main JotUI/Settings JotUI/Setup JotUI/Windows
+JOTUI_DIRS = JotUI/Theme JotUI/Components JotUI/Model JotUI/Main JotUI/Settings JotUI/Setup JotUI/Windows JotUI/Island
 SOURCES = $(shell find Sources $(JOTUI_DIRS) -name '*.swift' -type f | LC_ALL=C sort)
 JOTUI_ART = $(shell find JotUI/Art -name '*.png' -type f | LC_ALL=C sort)
 # Menu bar template images (idle and recording, @1x/@2x/@3x) from Branding/.
@@ -58,6 +63,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Polish/PolishGuard.swift \
 	Sources/Polish/PolishLists.swift \
 	Sources/Polish/PolishPrompt.swift \
+	Sources/Polish/PolishAnswer.swift \
 	Sources/Polish/PolishPastWriting.swift \
 	Sources/Polish/PolishProfiles.swift \
 	Sources/Polish/PolishSettings.swift \
@@ -90,6 +96,10 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/ShortcutCore/HoldTapHint.swift \
 	Sources/ShortcutCore/ShortcutMatcher.swift \
 	Sources/ShortcutCore/ShortcutModels.swift \
+	JotUI/Island/IslandGeometry.swift \
+	JotUI/Island/IslandInstruction.swift \
+	JotUI/Island/IslandSearch.swift \
+	JotUI/Island/IslandTickClock.swift \
 	JotUI/Model/JotInsights.swift \
 	JotUI/Model/JotModels.swift \
 	JotUI/Model/JotPolish.swift
@@ -274,9 +284,19 @@ $(APP_EXECUTABLE_TARGET): $(SOURCES) $(FONT_FILES) $(JOTUI_ART) $(MENUBAR_IMAGES
 	@plutil -replace NSAccessibilityUsageDescription -string "$(APP_NAME) uses Accessibility to notice your dictation key, to type your words where your cursor is, and to read the text around your cursor so names come out right." "$(CONTENTS)/Info.plist"
 	@$(UPDATER_EMBED)
 	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements Jott.entitlements "$(APP_BUNDLE)"
+	@if [ "$(CODESIGN_IDENTITY)" = "-" ]; then echo "warning: signed ad hoc (no Apple Development identity): Accessibility and Microphone grants will not survive the next build"; fi
+	@$(MAKE) --no-print-directory verify-signature
 	@echo "Built $(APP_BUNDLE)"
 
-check: typecheck typecheck-acceptance test validate verify-engines
+check: typecheck typecheck-acceptance test validate verify-engines verify-signature
+
+# Fails when the built app is signed ad hoc although this Mac has an Apple
+# Development identity: macOS would then drop its permission grants on the
+# next build (docs/DESIGN.md, "Signing").
+verify-signature:
+	@if [ -d "$(APP_BUNDLE)" ] && [ -n "$(DEV_IDENTITY)" ] && codesign -dr - "$(APP_BUNDLE)" 2>&1 | grep -q 'designated => cdhash'; then \
+		echo "verify-signature: FAIL: $(APP_BUNDLE) is signed ad hoc although an Apple Development identity is available; its Accessibility and Microphone grants would reset"; exit 1; \
+	elif [ -d "$(APP_BUNDLE)" ]; then echo "verify-signature: ok: $$(codesign -dr - "$(APP_BUNDLE)" 2>&1 | sed -n 's/^designated => //p' | cut -c1-90)"; fi
 
 typecheck: $(CWHISPER_MODULEMAP)
 	swiftc \
@@ -480,7 +500,50 @@ POLISH_EVAL_SOURCES = \
 	Tools/PolishEval/PolishEvalMain.swift \
 	Tools/PolishEval/PolishMetrics.swift
 
-.PHONY: polish-eval polish-eval-build site-check cases-check
+# The island's typed lines through the real models (Tools/IslandEval): how
+# many become the right change, how many would wrongly change a setting
+# (must be 0, the tool exits 1 otherwise), latency, and that a dictation
+# polished right after is unchanged. Needs the models on this Mac.
+ISLAND_EVAL_TOOL = $(BUILD_DIR)/IslandEval
+POLISH_MODELS ?= $(HOME)/Library/Application Support/$(APP_NAME)/Models
+ISLAND_EVAL_SOURCES = $(filter-out Tools/PolishEval/%,$(POLISH_EVAL_SOURCES)) \
+	Sources/Polish/PolishAnswer.swift \
+	Sources/Polish/PolishService.swift \
+	Sources/Polish/PolishSettings.swift \
+	Updater/Core/PolishModelStatus.swift \
+	Updater/Core/PolishModelCatalog.swift \
+	JotUI/Model/JotPolish.swift \
+	JotUI/Island/IslandInstruction.swift \
+	JotUI/Island/IslandSearch.swift \
+	Tools/IslandEval/IslandEvalMain.swift
+
+.PHONY: island-eval island-eval-build
+island-eval-build: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP)
+	@mkdir -p "$(BUILD_DIR)"
+	swiftc -O -parse-as-library -warnings-as-errors -o "$(ISLAND_EVAL_TOOL)" -sdk $(SDK_PATH) \
+		-target arm64-apple-macosx$(MACOS_MIN) $(WHISPER_SWIFT_FLAGS) $(ISLAND_EVAL_SOURCES) $(WHISPER_LINK_FLAGS)
+
+island-eval: island-eval-build
+	"$(ISLAND_EVAL_TOOL)" --lines Tools/IslandEval/lines.jsonl \
+		--model "$(POLISH_MODELS)/gemma-4-e4b/gemma-4-E4B-it-Q4_0.gguf" --draft "$(POLISH_MODELS)/gemma-4-e4b/mtp-gemma-4-E4B-it-Q4_0.gguf" \
+		--model "$(POLISH_MODELS)/gemma-4-12b/gemma-4-12B-it-Q4_0.gguf" --draft "$(POLISH_MODELS)/gemma-4-12b/mtp-gemma-4-12B-it-Q4_0.gguf"
+
+# The real island window (IslandController) off screen, clicked with real
+# mouse events (CGEvent through the window server) while Jott is in the
+# background: the closed capsule must open on a click. Exits 1 otherwise.
+ISLAND_CLICK_TOOL = $(BUILD_DIR)/IslandClickCheck
+ISLAND_CLICK_SOURCES = $(PILL_SOURCES) Sources/Island/IslandController.swift Sources/Cleanup/Replacements.swift \
+	$(shell find JotUI/Model JotUI/Island JotUI/Theme JotUI/Components -name '*.swift' -type f | LC_ALL=C sort) \
+	JotUI/Mock/JotMockServices.swift JotUI/Mock/JotMockData.swift Tools/IslandClick/IslandClickMain.swift
+
+.PHONY: island-click
+island-click:
+	@mkdir -p "$(BUILD_DIR)"
+	@swiftc -parse-as-library -warnings-as-errors -o "$(ISLAND_CLICK_TOOL)" -sdk $(SDK_PATH) \
+		-target arm64-apple-macosx$(MACOS_MIN) $(ISLAND_CLICK_SOURCES)
+	"$(ISLAND_CLICK_TOOL)"
+
+.PHONY: polish-eval polish-eval-build site-check cases-check verify-signature
 polish-eval-build: $(ENGINES_STAMP) $(CWHISPER_MODULEMAP)
 	@mkdir -p "$(BUILD_DIR)"
 	swiftc -O -parse-as-library -warnings-as-errors -o "$(POLISH_EVAL_TOOL)" -sdk $(SDK_PATH) \
@@ -524,7 +587,7 @@ ACCEPTANCE_RUNNER_SOURCES = $(shell find Tools/Acceptance -name '*.swift' -type 
 ACCEPTANCE_RUNNER_APP = $(ACCEPTANCE_BUILD_DIR)/JotAcceptanceRunner.app
 ACCEPTANCE_RUNNER = $(ACCEPTANCE_RUNNER_APP)/Contents/MacOS/JotAcceptanceRunner
 ACCEPTANCE_OTHER_APP = $(ACCEPTANCE_BUILD_DIR)/JotAcceptanceOther.app
-ACCEPTANCE_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/{print $$2; exit}')
+ACCEPTANCE_IDENTITY ?= $(DEV_IDENTITY)
 # Scenario filter for `make acceptance`, e.g. ONLY=hold-basic,latch
 ONLY ?=
 # Other apps that listen to your dictation key (fragments of their bundle

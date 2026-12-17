@@ -95,7 +95,7 @@ struct JotReplacementsSection: View {
     }
 
     private func add() {
-        let result = services.dictionary.addReplacement(heard: heard, written: written)
+        let result = services.dictionary.addReplacement(heard: heard, written: written, matchCase: false)
         withJotAnimation(JotMotion.gentle) {
             switch result {
             case .added(let replacement):

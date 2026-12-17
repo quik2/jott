@@ -30,6 +30,7 @@ struct JotTests {
         PersonalStyleTests.run()
         ScreenContextTests.run()
         PasteTextTests.run()
+        IslandTests.run()
         print("JotTests passed")
     }
 }

@@ -72,10 +72,24 @@ final class PolishEngine: @unchecked Sendable {
         queue.async { [self] in watchMemoryPressure() }
     }
 
+    /// Runs model work on the engine's queue as work someone is waiting for.
+    /// Jott is a background app most of the time, and macOS naps it (its
+    /// threads drop to background priority, measured: priority 4 instead of
+    /// 31): a typed line's read then took longer than its 4 s deadline on an
+    /// idle Mac. The activity keeps the work at full speed while it runs.
+    private func modelWork(_ work: @escaping () -> Void) {
+        queue.async {
+            let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                                 reason: "Polish")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            work()
+        }
+    }
+
     /// Loads the model and processes the instructions, if not done already,
     /// and keeps them until Polish is switched off or memory runs short.
     func keepReady(_ request: Request) {
-        queue.async { [self] in
+        modelWork { [self] in
             wanted = Self.bare(request)
             // Running the model over a token or two also brings its weights
             // back into memory (after the Mac slept, or a long idle time).
@@ -88,7 +102,7 @@ final class PolishEngine: @unchecked Sendable {
     /// its request (`PolishPrompt.lead`: the context) while the user speaks,
     /// in pieces that leave the GPU to Whisper between them.
     func prepare(_ request: Request) {
-        queue.async { [self] in
+        modelWork { [self] in
             wanted = Self.bare(request)
             guard let llama = load(request) else { return }
             let started = DispatchTime.now()
@@ -135,7 +149,7 @@ final class PolishEngine: @unchecked Sendable {
                     answerLate()
                 }
             }
-            queue.async { [self] in
+            modelWork { [self] in
                 // Until the reply says what it is, a short dictation has the longer budget.
                 let lastStart = composeDeadline ?? deadline
                 guard DispatchTime.now() < lastStart, !progress.isClaimed else { return }
@@ -171,6 +185,99 @@ final class PolishEngine: @unchecked Sendable {
             }
         }
     }
+
+    /// Why `answer` has no text.
+    enum AnswerFailure: Error, Equatable {
+        /// The model is not in memory (Polish off, not downloaded, still
+        /// loading, or freed for memory). `answer` never loads it.
+        case notLoaded
+        /// A newer question came while this one waited in line.
+        case superseded
+        /// No reply by the deadline.
+        case late
+        case failed
+    }
+
+    /// The one way to ask the loaded model something other than a rewrite:
+    /// one user turn after Polish's cached instructions, holding `brief` (the
+    /// task, which replaces the rewrite for this turn) and `input`; greedy, at
+    /// most `maxTokens`. Polish's instructions stay in the context untouched,
+    /// so nothing has to be processed again for the next dictation (whose
+    /// request simply replaces this turn). Runs only when the model is
+    /// already loaded. The reply is untrusted text: the caller validates it.
+    /// Neither the input nor the reply is logged.
+    func answer(brief: String, input: String, maxTokens: Int, budget: TimeInterval,
+                onStart: @escaping @Sendable () -> Void = {}) async -> Result<String, AnswerFailure> {
+        let asked = DispatchTime.now()
+        let generation = answerGeneration.withLock { $0 += 1; return $0 }
+        return await withCheckedContinuation { continuation in
+            modelWork { [self] in
+                let queued = DictationTimings.milliseconds(since: asked)
+                // A newer question came while this one waited: it is stale.
+                guard answerGeneration.withLock({ $0 }) == generation else {
+                    os_log(.info, log: polishLog, "answer: superseded after %.0f ms in line", queued)
+                    continuation.resume(returning: .failure(.superseded))
+                    return
+                }
+                guard let llama, llama.isPrimed else {
+                    os_log(.info, log: polishLog, "answer: model not loaded (%.0f ms in line)", queued)
+                    continuation.resume(returning: .failure(.notLoaded))
+                    return
+                }
+                // The budget starts now, not when the question was asked: a
+                // question that waited for the model to load is not late.
+                onStart()
+                let deadline = DispatchTime.now() + .milliseconds(Int(budget * 1000))
+                let turn = PolishAnswer.turn(task: brief, input: input)
+                var stats = PolishLlama.Stats()
+                let result: Result<String, AnswerFailure>
+                _ = GPUGate.shared.takeWaited("polish")
+                do {
+                    let reply = try GPUGate.shared.run("polish") {
+                        try llama.reply(to: turn, maxTokens: maxTokens, deadline: deadline, stats: &stats)
+                    }
+                    result = reply.map { .success(PolishPrompt.cleanedReply($0)) } ?? .failure(.late)
+                } catch {
+                    os_log(.error, log: polishLog, "answer failed: %{public}@", String(describing: error))
+                    result = .failure(.failed)
+                }
+                // Stages and timings only, never the line or the reply.
+                let outcome: String = switch result {
+                case .success(let text): text.isEmpty ? "empty" : "ok"
+                case .failure(let why): "\(why)"
+                }
+                os_log(.info, log: polishLog,
+                       "answer: %{public}@; %.0f ms in line, %.0f ms for the GPU, %d prompt tokens (%d kept) in %.0f ms, %d reply tokens in %.0f ms, %.0f ms in all",
+                       outcome, queued, GPUGate.shared.takeWaited("polish"), stats.promptTokens, stats.reusedTokens, stats.prefillMs,
+                       stats.replyTokens, stats.generateMs, DictationTimings.milliseconds(since: asked))
+                continuation.resume(returning: result)
+            }
+        }
+    }
+
+    /// Processes the start of every question with this task (`PolishAnswer.lead`)
+    /// ahead of time, when the island opens, so a question then only adds its
+    /// own line (about 20 tokens instead of 600). Nothing when the model is
+    /// not loaded. The next dictation processes its own start again while
+    /// the user speaks, as it always does.
+    func prepareAnswers(brief: String) {
+        modelWork { [self] in
+            guard let llama, llama.isPrimed else { return }
+            let started = DispatchTime.now()
+            do {
+                try llama.prepare(PolishAnswer.lead(task: brief)) { work in try GPUGate.shared.run("polish", work) }
+                os_log(.info, log: polishLog, "answers prepared in %.0f ms", DictationTimings.milliseconds(since: started))
+            } catch {
+                os_log(.error, log: polishLog, "answers not prepared: %{public}@", String(describing: error))
+            }
+        }
+    }
+
+    /// The model is loaded and its instructions processed (any model).
+    var isLoaded: Bool { readyLock.withLock { readyFor != nil } }
+
+    /// Counts questions, so one that waited behind a newer one is dropped.
+    private let answerGeneration = OSAllocatedUnfairLock(initialState: 0)
 
     /// Forgets a failed load, so the next dictation tries again.
     func clearFailure() {

@@ -100,6 +100,26 @@ enum ScreenContextPolicy {
     /// that text, so the walk does not go into them.
     static let textRoles: Set<String> = ["AXStaticText", "AXTextArea", "AXTextField", "AXComboBox"]
 
+    /// What has the cursor in the app the island opened over, or the app a
+    /// dictation goes to: decides "Paste into Slack" or "Copy", and the
+    /// clipboard glyph while listening. From the role, subrole and whether
+    /// the value can be set; never the text.
+    enum FieldKind: Equatable, Sendable {
+        case text, secure
+        /// Nothing has keyboard focus, or what has it takes no text.
+        case none
+        /// Couldn't tell (no permission, a slow app, a denied app).
+        case unknown
+    }
+
+    static func fieldKind(role: String?, subrole: String?, valueSettable: Bool) -> FieldKind {
+        if isSecure(role: role, subrole: subrole) { return .secure }
+        guard let role else { return .none }
+        if role == "AXTextArea" || role == "AXTextField" || role == "AXComboBox" || role == "AXSearchField"
+            || role == "AXWebArea" || valueSettable { return .text }
+        return .none
+    }
+
     /// Controls and chrome: nothing in them is part of the conversation.
     static let skippedRoles: Set<String> = [
         "AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXSlider",

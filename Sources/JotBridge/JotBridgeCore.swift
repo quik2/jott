@@ -324,6 +324,9 @@ enum JotShortcutConflict {
     static let pasteLastIsDictationKey = "That\u{2019}s your dictation key. Try another shortcut."
     static let pasteLastIsHandsFree = "Jott uses that to start hands-free dictation. Try another shortcut."
     static let dictationKeyIsPasteLast = "That\u{2019}s your shortcut to paste the last dictation. Try another."
+    static let isOpenJott = "That\u{2019}s your shortcut to open Jott. Try another."
+    static let openJottIsDictation = "That\u{2019}s already a dictation shortcut. Try another."
+    static let openJottNeedsAKey = "Use a key with modifiers, like \u{2303}\u{2325}J."
 
     static func pasteLast(_ binding: ShortcutBinding, hold: ShortcutBinding, toggle: ShortcutBinding) -> String? {
         if binding.conflicts(with: hold) { return pasteLastIsDictationKey }

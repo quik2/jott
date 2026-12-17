@@ -5,9 +5,13 @@ import SwiftUI
 struct JotApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @AppStorage("show_menu_bar_icon") private var showMenuBarIcon = true
+    private var islandEnabled: Bool { appDelegate.appState.overlayManager.islandEnabled }
 
     var body: some Scene {
-        MenuBarExtra(isInserted: $showMenuBarIcon) {
+        // With the island on, the app delegate's status item is the icon
+        // (a click opens the island); this menu stays for the old pill.
+        MenuBarExtra(isInserted: Binding(get: { showMenuBarIcon && !islandEnabled },
+                                         set: { showMenuBarIcon = $0 })) {
             MenuBarView()
                 .environmentObject(appDelegate.appState)
         } label: {

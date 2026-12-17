@@ -49,14 +49,14 @@ final class DictationShortcutSessionController {
     func handle(event: ShortcutEvent, isTranscribing: Bool) -> DictationShortcutAction? {
         // Paste Again is handled before this controller runs; if it ever
         // reaches here, treat as a no-op so dictation state is unaffected.
-        if event == .copyAgainTriggered { return nil }
+        if event == .copyAgainTriggered || event == .openIslandTriggered { return nil }
 
         switch event {
         case .holdActivated: holdIsHeld = true
         case .holdDeactivated: holdIsHeld = false
         case .toggleActivated: toggleIsHeld = true
         case .toggleDeactivated: toggleIsHeld = false
-        case .copyAgainTriggered, .latchActivated: break
+        case .copyAgainTriggered, .openIslandTriggered, .latchActivated: break
         }
         if awaitingRelease && !holdIsHeld && !toggleIsHeld { awaitingRelease = false }
 
@@ -77,7 +77,7 @@ final class DictationShortcutSessionController {
                 return .start(.hold)
             case .holdDeactivated, .toggleDeactivated, .latchActivated:
                 return nil
-            case .copyAgainTriggered:
+            case .copyAgainTriggered, .openIslandTriggered:
                 return nil
             }
         }
@@ -98,7 +98,7 @@ final class DictationShortcutSessionController {
                 return .stop
             case .holdActivated, .toggleDeactivated:
                 return nil
-            case .copyAgainTriggered:
+            case .copyAgainTriggered, .openIslandTriggered:
                 return nil
             }
 
@@ -121,7 +121,7 @@ final class DictationShortcutSessionController {
                 return .stop
             case .latchActivated:
                 return nil
-            case .copyAgainTriggered:
+            case .copyAgainTriggered, .openIslandTriggered:
                 return nil
             }
         }
